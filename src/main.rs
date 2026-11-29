@@ -1,10 +1,14 @@
 // Release builds on Windows run without a console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod apps;
+mod assets;
 mod components;
 mod hotkey;
 mod icon;
+mod icon_set;
 mod launcher;
+mod search;
 mod single_instance;
 mod telemetry;
 mod termination;
@@ -95,6 +99,7 @@ fn main() {
             let _startup = tracing::info_span!("startup").entered();
             init(cx);
             theme::init(cx);
+            search::init(cx);
             launcher::init(cx);
 
             match tray::spawn(cx, |action, cx| match action {

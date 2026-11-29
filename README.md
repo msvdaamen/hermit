@@ -4,7 +4,7 @@ A fast, keyboard-driven launcher for **Linux (Wayland), macOS and Windows**, ins
 
 Raycast is a great productivity tool, but it doesn't run on Linux. Hermit aims to bring the same experience to every platform: press a hotkey, type a few characters, and get things done without reaching for the mouse.
 
-> **Status:** early development. Hermit runs in the background with a tray icon, and a global hotkey toggles the launcher: a translucent, blurred window with a search field that does not search anything yet. Everything else listed under [Goals](#goals) is planned, not yet built.
+> **Status:** early development. Hermit runs in the background with a tray icon, and a global hotkey toggles the launcher: a translucent, blurred window that fuzzy-searches your installed applications and opens the one you pick. Everything else listed under [Goals](#goals) is planned, not yet built.
 
 ## Goals
 
@@ -37,6 +37,20 @@ Hermit starts in the background with no window. Press the hotkey to open the lau
 - **macOS:** `Option+Space`.
 - **Windows:** `Alt+Space`. This replaces Windows' own Alt+Space window menu, as PowerToys Run does.
 
+### Searching
+
+Type to fuzzy-search: the start of a name (`fire` for Firefox), its initials (`vsc` for Visual Studio Code), or other words the app is known by (`browser`). `Up` and `Down` move the selection, `Page Up` and `Page Down` move it a screen at a time, and `Enter` or a click opens the result. `Escape` clears the search, then closes the launcher. With nothing typed, the launcher lists every application by name.
+
+Hermit finds applications the way each platform lists them:
+
+- **Linux:** `.desktop` entries in `$XDG_DATA_HOME/applications` and each `$XDG_DATA_DIRS/applications` (Flatpak exports included), following the Desktop Entry spec: hidden and `NoDisplay` entries, `OnlyShowIn`/`NotShowIn` for other desktops, and entries whose `TryExec` program is missing are left out. Icons come from your icon theme (Plasma's setting on KDE, the GNOME setting elsewhere). Apps marked `Terminal=true` open in the first terminal found: `xdg-terminal-exec`, Konsole, Ptyxis, Console, GNOME Terminal, kitty, Alacritty, foot or WezTerm.
+- **macOS:** `.app` bundles in `/Applications`, `/System/Applications` (and their `Utilities` folders) and `~/Applications`. No icons yet.
+- **Windows:** Start menu shortcuts, for all users and for you. No icons yet.
+
+**Known gap (Wayland):** Hermit does not yet pass an activation token to the apps it opens, because GPUI has no public API to request one. A new window usually still gets focus, but an app that is already running (say Firefox, behind other windows) may only flash in the taskbar instead of coming to the front.
+
+Hermit rescans every time the launcher opens, so apps you install or remove show up without a restart. Applications are the first kind of result; commands, settings and shortcuts will join them in the same list.
+
 ### Tray icon
 
 While Hermit runs, its icon sits in the system tray (the notification area, next to apps like Steam). Left-click it to open the launcher; right-click it for **Open Hermit** and **Quit**. On Linux the tray needs a StatusNotifierItem host: KDE Plasma has one built in, while GNOME needs the AppIndicator extension.
@@ -51,7 +65,7 @@ Only one Hermit runs at a time: starting it again while it is running just exits
 
 ### Telemetry
 
-Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher), its log lines (linked to those traces), release-health sessions, and launcher metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`). Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
+Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.apps.discover.duration`). What you type into the launcher is never sent. Traces and metrics record only the kind of result opened and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
 
 About the machine, Hermit sends the app version, OS and version, and CPU architecture; it does not send the host name or IP address. File paths in log lines and crash reports show the home directory as `~`, so user names are not sent.
 
@@ -92,7 +106,13 @@ cargo build --release
 ```
 src/
   main.rs        # Application entry point
-  launcher.rs    # The launcher window, toggled by the hotkey
+  launcher/      # The launcher window, toggled by the hotkey, and its result list
+  search/        # What the launcher searches: the catalog of items and fuzzy ranking
+  apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
+  components/    # The launcher's search field and result rows, and icons drawn at their exact size
+  icon_set.rs    # An icon in each size its theme draws it at, so every display gets its own
+  assets.rs      # Embedded icons: gpui-kit's set plus the extra Lucide icons Hermit uses
+  theme.rs       # Colors, radii and other look-and-feel tokens
   tray/          # Tray icon and menu: ksni (Linux), tray-icon crate (macOS, Windows)
   icon.rs        # Decodes the embedded app icon (assets/icon.png)
   single_instance.rs  # Lock file that keeps a second Hermit from starting
