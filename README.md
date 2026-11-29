@@ -24,7 +24,7 @@ Download the installer for your platform from the [latest release](https://githu
 - **Other Linux:** `sudo tar -xzf hermit-<version>-linux-x86_64.tar.gz -C / --strip-components=1 --no-overwrite-dir`
 
   Each Linux download also comes as an `aarch64` build. The packages install `/usr/bin/hermit`, an app-menu entry and an autostart entry in `/etc/xdg/autostart` (turn it off in your desktop's autostart settings). Log out and back in, or run `hermit`, to start it the first time. Installing a newer nightly or release over an older one upgrades it; a nightly counts as older than the release it leads up to.
-- **macOS (Apple silicon and Intel):** open `Hermit-<version>-macos-universal.dmg` and drag Hermit to Applications. The app is not notarized by Apple yet, so the first launch is blocked: open **System Settings → Privacy & Security** and click **Open Anyway**. To start it at login, add it under **System Settings → General → Login Items**.
+- **macOS (Apple silicon):** open `Hermit-<version>-macos-arm64.dmg` and drag Hermit to Applications. The app is not notarized by Apple yet, so the first launch is blocked: open **System Settings → Privacy & Security** and click **Open Anyway**. To start it at login, add it under **System Settings → General → Login Items**.
 - **Windows:** run `Hermit-<version>-windows-x64-setup.exe`. It installs for your account only (no administrator rights needed) and can start Hermit when you sign in. The installer is not code-signed yet, so SmartScreen warns about it: click **More info → Run anyway**. A portable `.zip` is there too.
 
 `SHA256SUMS` lists every download's checksum. Release and nightly builds report to Sentry; see [Telemetry](#telemetry).
@@ -121,7 +121,7 @@ cargo build --release
 
 ### Releasing
 
-[`release.yml`](.github/workflows/release.yml) builds every installer: Linux packages on Ubuntu 22.04 (so the binary runs on any distribution with glibc 2.35 or newer) for x86_64 and aarch64, a universal macOS app, and the Windows installer. The Linux packages are built by [nfpm](https://nfpm.goreleaser.com/) from `packaging/linux/nfpm.yaml`, the macOS app by `packaging/macos/package.sh`, and the Windows installer by [Inno Setup](https://jrsoftware.org/isinfo.php) from `packaging/windows/hermit.iss`.
+[`release.yml`](.github/workflows/release.yml) builds every installer: Linux packages on Ubuntu 22.04 (so the binary runs on any distribution with glibc 2.35 or newer) for x86_64 and aarch64, a macOS app for Apple silicon, and the Windows installer. The Linux packages are built by [nfpm](https://nfpm.goreleaser.com/) from `packaging/linux/nfpm.yaml`, the macOS app by `packaging/macos/package.sh`, and the Windows installer by [Inno Setup](https://jrsoftware.org/isinfo.php) from `packaging/windows/hermit.iss`.
 
 It runs two ways, both from `main`:
 

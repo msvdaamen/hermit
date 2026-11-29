@@ -75,4 +75,4 @@ codesign --force --sign - "$app"
 ln -s /Applications "$staging/dmg/Applications"
 mkdir -p "$out"
 hdiutil create -volname Hermit -srcfolder "$staging/dmg" -ov -format UDZO \
-  "$out/Hermit-$version-macos-universal.dmg"
+  "$out/Hermit-$version-macos-arm64.dmg"

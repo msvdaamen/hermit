@@ -45,7 +45,8 @@ env:
   # the binary. Without it (e.g. on forks) builds send nothing.
   HERMIT_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
   NFPM_VERSION: 2.49.0
-  # The oldest macOS the app runs on: the first with Apple silicon.
+  # The oldest macOS the app runs on: the first with Apple silicon, the only Macs
+  # it is built for.
   MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
@@ -185,7 +186,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS (universal)
+    name: macOS (Apple silicon)
     needs: version
     if: needs.version.outputs.skip != 'true'
     runs-on: macos-latest
@@ -194,24 +195,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - name: Build for Apple silicon
-        run: cargo build --release --locked --target aarch64-apple-darwin
-      - name: Build for Intel
-        run: cargo build --release --locked --target x86_64-apple-darwin
-      - name: Combine into a universal binary
-        run: |
-          mkdir -p target/universal
-          lipo -create -output target/universal/hermit \
-            target/aarch64-apple-darwin/release/hermit \
-            target/x86_64-apple-darwin/release/hermit
-          lipo -info target/universal/hermit
+      - name: Build
+        run: cargo build --release --locked
       - name: Package
-        run: packaging/macos/package.sh target/universal/hermit "$HERMIT_VERSION" dist
+        run: packaging/macos/package.sh target/release/hermit "$HERMIT_VERSION" dist
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: hermit-macos-universal
+          name: hermit-macos-arm64
           path: dist/*
           if-no-files-found: error
 
