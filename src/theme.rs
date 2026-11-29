@@ -23,7 +23,7 @@ impl Global for Theme {}
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            background: hsla(0., 0., 0., 0.75),
+            background: hsla(0., 0., 0., 0.5),
             foreground: hsla(0., 0., 0.98, 1.),
             muted_foreground: hsla(0., 0., 0.98, 0.55),
             selection: hsla(0., 0., 1., 0.25),
