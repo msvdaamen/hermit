@@ -20,19 +20,11 @@ on:
         type: choice
         options: [nightly, auto, patch, minor, major]
         default: nightly
-  # TEMPORARY, while the packaging is being tried out: a pull request that changes
-  # it builds every installer as a workflow artifact, publishing nothing.
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - packaging/**
-      - crates/release/**
 
 concurrency:
   # Nightlies, scheduled or run by hand, run one at a time; so do releases, so each
-  # bumps the version the one before released. Only a pull request's are cancelled.
+  # bumps the version the one before released. Every run goes to the end.
   group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || inputs.build == 'nightly') && 'nightly' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -97,7 +89,7 @@ jobs:
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
       - name: Check builds report telemetry
-        if: steps.version.outputs.skip != 'true' && github.event_name != 'pull_request' && env.HERMIT_SENTRY_DSN == ''
+        if: steps.version.outputs.skip != 'true' && env.HERMIT_SENTRY_DSN == ''
         run: |
           echo "::error::The SENTRY_DSN repository variable is not set, so this build would send no telemetry."
           exit 1
@@ -240,7 +232,6 @@ jobs:
   publish:
     name: Publish
     needs: [version, linux, macos, windows]
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -291,7 +282,7 @@ jobs:
   prune:
     name: Prune nightlies
     needs: [version, publish]
-    if: contains(needs.version.outputs.version, '-nightly') && github.event_name != 'pull_request'
+    if: contains(needs.version.outputs.version, '-nightly')
     runs-on: ubuntu-latest
     permissions:
       contents: write
