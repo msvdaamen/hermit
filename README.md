@@ -48,7 +48,7 @@ Download the installer for your platform from the [latest release](https://githu
 
 Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it.
 
-- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it, and you can change it later in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit). The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup (and removes it again once a package's entry is installed, so it never hides Hermit from the app menu).
+- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it, and you can change it later in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit). The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup, with Hermit's icon in `~/.local/share/icons/hicolor/scalable/apps/` for the desktop to show on Hermit's windows (and removes both again once a package's entry is installed, so it never hides Hermit from the app menu).
 - **macOS:** `Option+Space`.
 - **Windows:** `Alt+Space`. This replaces Windows' own Alt+Space window menu, as PowerToys Run does.
 
@@ -64,7 +64,9 @@ Hermit finds applications the way each platform lists them:
 
 **Known gap (Wayland):** Hermit does not yet pass an activation token to the apps it opens, because GPUI has no public API to request one. A new window usually still gets focus, but an app that is already running (say Firefox, behind other windows) may only flash in the taskbar instead of coming to the front.
 
-Hermit rescans every time the launcher opens, so apps you install or remove show up without a restart. Applications are the first kind of result; commands, settings and shortcuts will join them in the same list.
+Hermit rescans every time the launcher opens, so apps you install or remove show up without a restart.
+
+Beside applications, the launcher lists Hermit's own commands. The first is **Hermit Settings** (found by typing "settings" or "preferences"), which opens Hermit's settings window. It has no settings yet. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
 ### Tray icon
 

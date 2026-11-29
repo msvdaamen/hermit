@@ -20,7 +20,8 @@ pub enum Row {
 pub enum Selection {
     /// Select the best match: the query changed.
     First,
-    /// Keep the selected item if it is still listed: the items were rescanned.
+    /// Keep the item the user selected if it is still listed: the items were
+    /// rescanned. Until the user moves the selection, it stays on the first item.
     Keep,
 }
 
@@ -31,6 +32,9 @@ pub struct Results {
     item_rows: Vec<usize>,
     /// The index in `item_rows` of the selected item.
     selected: Option<usize>,
+    /// Whether the user picked the selected item, rather than it being the
+    /// first by default.
+    is_user_selection: bool,
     /// Whether ranked results mix kinds under one header, so each row names
     /// its kind.
     is_mixed: bool,
@@ -47,8 +51,10 @@ impl Results {
         selection: Selection,
     ) {
         let kept = match selection {
-            Selection::First => None,
-            Selection::Keep => self.selected_item().map(|item| item.id().clone()),
+            Selection::Keep if self.is_user_selection => {
+                self.selected_item().map(|item| item.id().clone())
+            }
+            Selection::Keep | Selection::First => None,
         };
 
         let ranked = ranker.rank(query, items, |item| MatchText {
@@ -82,9 +88,11 @@ impl Results {
             .filter(|(_, row)| matches!(row, Row::Item(_)))
             .map(|(row_ix, _)| row_ix)
             .collect();
-        self.selected = kept
-            .and_then(|id| self.position_of(&id))
-            .or_else(|| (!self.item_rows.is_empty()).then_some(0));
+        self.selected = kept.and_then(|id| self.position_of(&id));
+        self.is_user_selection = self.selected.is_some();
+        if self.selected.is_none() && !self.item_rows.is_empty() {
+            self.selected = Some(0);
+        }
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -122,6 +130,7 @@ impl Results {
         let next = current.saturating_add_signed(delta).min(last);
         let moved = self.selected != Some(next);
         self.selected = Some(next);
+        self.is_user_selection |= moved;
         moved
     }
 
@@ -130,6 +139,7 @@ impl Results {
         let position = self.position_of(id);
         if position.is_some() {
             self.selected = position;
+            self.is_user_selection = true;
         }
         position.is_some()
     }
@@ -236,6 +246,19 @@ mod tests {
         // Once it is gone too, the first item is selected.
         results.update("", &items(&["B"]), &mut Ranker::new(), Selection::Keep);
         assert_eq!(selected(&results).as_deref(), Some("B"));
+    }
+
+    #[test]
+    fn a_rescan_moves_a_default_selection_to_the_new_first_item() {
+        // Opened before the scan finished: only commands were listed.
+        let mut results = results("", &items(&["Hermit Settings"]));
+        results.update(
+            "",
+            &items(&["Files", "Hermit Settings"]),
+            &mut Ranker::new(),
+            Selection::Keep,
+        );
+        assert_eq!(selected(&results).as_deref(), Some("Files"));
     }
 
     #[test]

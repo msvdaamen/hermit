@@ -3,12 +3,14 @@
 
 mod apps;
 mod assets;
+mod commands;
 mod components;
 mod hotkey;
 mod icon;
 mod icon_set;
 mod launcher;
 mod search;
+mod settings;
 mod single_instance;
 mod telemetry;
 mod termination;
@@ -109,6 +111,7 @@ fn main() {
             theme::init(cx);
             search::init(cx);
             launcher::init(cx);
+            settings::init(cx);
 
             match tray::spawn(cx, |action, cx| match action {
                 tray::TrayAction::Open => launcher::show(launcher::Trigger::Tray, cx),

@@ -65,7 +65,7 @@ impl RenderOnce for ResultRow {
         let muted_foreground = theme.muted_foreground;
         let item_hover = theme.item_hover;
 
-        let fallback_icon = item.kind().fallback_icon();
+        let fallback_icon = item.symbol();
         let symbol = move || {
             div()
                 .size_full()

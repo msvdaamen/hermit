@@ -6,6 +6,9 @@ use gpui_kit::*;
 pub struct Theme {
     /// The launcher surface. Translucent, so the blurred desktop shows through.
     pub background: Hsla,
+    /// The surface of an ordinary window, such as settings. Opaque, because
+    /// not every compositor blurs what is behind a window.
+    pub surface: Hsla,
     pub foreground: Hsla,
     /// Secondary text and icons, such as the search field's placeholder.
     pub muted_foreground: Hsla,
@@ -15,7 +18,8 @@ pub struct Theme {
     pub border: Hsla,
     /// Behind the selected result row.
     pub item_selected: Hsla,
-    /// Behind a result row under the pointer; fainter than the selection.
+    /// Behind a result row or button under the pointer; fainter than the
+    /// selection.
     pub item_hover: Hsla,
     /// The result list's scrollbar thumb, and the same under the pointer or
     /// while dragged.
@@ -42,6 +46,7 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             background: hsla(0., 0., 0., 0.5),
+            surface: hsla(0., 0., 0.1, 1.),
             foreground: hsla(0., 0., 0.98, 1.),
             muted_foreground: hsla(0., 0., 0.98, 0.55),
             selection: hsla(0., 0., 1., 0.25),
