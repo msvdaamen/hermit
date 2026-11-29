@@ -1,0 +1,197 @@
+name: Release
+
+# Pushing a tag `v<version>` (the version in Cargo.toml) builds Hermit for every
+# platform and publishes the installers as a GitHub release. A pull request that
+# changes packaging, or a manual run, builds the same installers as workflow
+# artifacts without publishing anything.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a release halfway through publishing it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Baked into the binary at compile time, so installed builds report to Sentry.
+  # Empty (on forks, or before the secret is set) builds send nothing.
+  HERMIT_SENTRY_DSN: ${{ secrets.HERMIT_SENTRY_DSN }}
+  NFPM_VERSION: 2.49.0
+  # The oldest macOS the app runs on: the first with Apple silicon.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Read the version from Cargo.toml
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "Hermit $version"
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $VERSION in Cargo.toml (expected v$VERSION)."
+            exit 1
+          fi
+      - name: Check a release reports telemetry
+        if: startsWith(github.ref, 'refs/tags/') && env.HERMIT_SENTRY_DSN == ''
+        run: |
+          echo "::error::The HERMIT_SENTRY_DSN secret is not set, so this release would send no telemetry."
+          exit 1
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binary needs only an old glibc
+          # and runs on every current distribution.
+          - arch: x86_64
+            runner: ubuntu-22.04
+            nfpm_arch: x86_64
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+            nfpm_arch: arm64
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig-dev libfreetype-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev
+      - name: Install nfpm
+        env:
+          ASSET: nfpm_${{ env.NFPM_VERSION }}_Linux_${{ matrix.nfpm_arch }}.tar.gz
+        run: |
+          base=https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION
+          dir=$RUNNER_TEMP/nfpm
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/$ASSET" "$base/$ASSET"
+          curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+          (cd "$dir" && grep " $ASSET\$" checksums.txt | sha256sum -c -)
+          tar -xzf "$dir/$ASSET" -C "$dir" nfpm
+          echo "$dir" >>"$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        run: packaging/linux/package.sh target/release/hermit ${{ matrix.arch }} "$VERSION" dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hermit-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS (universal)
+    needs: version
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build for Apple silicon
+        run: cargo build --release --locked --target aarch64-apple-darwin
+      - name: Build for Intel
+        run: cargo build --release --locked --target x86_64-apple-darwin
+      - name: Combine into a universal binary
+        run: |
+          mkdir -p target/universal
+          lipo -create -output target/universal/hermit \
+            target/aarch64-apple-darwin/release/hermit \
+            target/x86_64-apple-darwin/release/hermit
+          lipo -info target/universal/hermit
+      - name: Package
+        run: packaging/macos/package.sh target/universal/hermit "$VERSION" dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hermit-macos-universal
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x64)
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release --locked
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Package
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $binary = Resolve-Path target\release\hermit.exe
+          & $iscc.FullName "/DAppVersion=$env:VERSION" "/DBinary=$binary" "/O$(Resolve-Path dist)" packaging\windows\hermit.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          # A portable build, for running without installing.
+          Compress-Archive -Path $binary -DestinationPath "dist\Hermit-$env:VERSION-windows-x64-portable.zip"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hermit-windows-x64
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [version, linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * | tee SHA256SUMS
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Hermit $VERSION" \
+            --generate-notes \
+            --verify-tag

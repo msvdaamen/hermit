@@ -14,6 +14,21 @@ Raycast is a great productivity tool, but it doesn't run on Linux. Hermit aims t
 - **Extensions:** a way to add your own commands and integrations.
 - **Native feel on every platform:** one codebase, GPU-accelerated UI, and low memory use.
 
+## Install
+
+Download the installer for your platform from the [latest release](https://github.com/msvdaamen/hermit/releases/latest). Each one starts Hermit when you sign in.
+
+- **Arch Linux, CachyOS, Manjaro:** `sudo pacman -U hermit-<version>-1-x86_64.pkg.tar.zst`
+- **Debian, Ubuntu:** `sudo apt install ./hermit_<version>-1_amd64.deb`
+- **Fedora, openSUSE:** `sudo dnf install ./hermit-<version>-1.x86_64.rpm`
+- **Other Linux:** `sudo tar -xzf hermit-<version>-linux-x86_64.tar.gz -C / --strip-components=1 --no-overwrite-dir`
+
+  Each Linux download also comes as an `aarch64` build. The packages install `/usr/bin/hermit`, an app-menu entry and an autostart entry in `/etc/xdg/autostart` (turn it off in your desktop's autostart settings). Log out and back in, or run `hermit`, to start it the first time.
+- **macOS (Apple silicon and Intel):** open `Hermit-<version>-macos-universal.dmg` and drag Hermit to Applications. The app is not notarized by Apple yet, so the first launch is blocked: open **System Settings → Privacy & Security** and click **Open Anyway**. To start it at login, add it under **System Settings → General → Login Items**.
+- **Windows:** run `Hermit-<version>-windows-x64-setup.exe`. It installs for your account only (no administrator rights needed) and can start Hermit when you sign in. The installer is not code-signed yet, so SmartScreen warns about it: click **More info → Run anyway**. A portable `.zip` is there too.
+
+`SHA256SUMS` lists every download's checksum. Release builds report to Sentry; see [Telemetry](#telemetry).
+
 ## Tech stack
 
 - **[Rust](https://www.rust-lang.org/)** (edition 2024)
@@ -33,7 +48,7 @@ Raycast is a great productivity tool, but it doesn't run on Linux. Hermit aims t
 
 Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it.
 
-- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it, and you can change it later in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit). The portal identifies apps by their desktop entry, so Hermit writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup.
+- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it, and you can change it later in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit). The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup (and removes it again once a package's entry is installed, so it never hides Hermit from the app menu).
 - **macOS:** `Option+Space`.
 - **Windows:** `Alt+Space`. This replaces Windows' own Alt+Space window menu, as PowerToys Run does.
 
@@ -55,10 +70,13 @@ Hermit rescans every time the launcher opens, so apps you install or remove show
 
 While Hermit runs, its icon sits in the system tray (the notification area, next to apps like Steam). Left-click it to open the launcher; right-click it for **Open Hermit** and **Quit**. On Linux the tray needs a StatusNotifierItem host: KDE Plasma has one built in, while GNOME needs the AppIndicator extension.
 
-The icon's source is `assets/icon.svg`. After editing it, re-render the PNG the app embeds:
+The icon's source is `assets/icon.svg`. After editing it, re-render the PNG the app embeds and the installers' icons:
 
 ```sh
 rsvg-convert -w 64 -h 64 assets/icon.svg -o assets/icon.png
+rsvg-convert -w 1024 -h 1024 assets/icon.svg -o packaging/macos/icon-1024.png
+for size in 16 24 32 48 64 128 256; do rsvg-convert -w $size -h $size assets/icon.svg -o /tmp/hermit-$size.png; done
+magick /tmp/hermit-{16,24,32,48,64,128,256}.png packaging/windows/hermit.ico
 ```
 
 Only one Hermit runs at a time: starting it again while it is running just exits. A development (debug) build on Linux instead stops the running Hermit and takes its place, so `cargo run` always runs the code you just built. It stops only a process whose executable is also named `hermit`, so a stale process id in the lock file never ends an unrelated program. On Linux and macOS, Hermit quits cleanly on `SIGTERM` and `Ctrl+C` (`SIGINT`), flushing its telemetry first.
@@ -101,6 +119,22 @@ cargo build --release
 ./target/release/hermit
 ```
 
+### Releasing
+
+[`release.yml`](.github/workflows/release.yml) builds every installer: Linux packages on Ubuntu 22.04 (so the binary runs on any distribution with glibc 2.35 or newer) for x86_64 and aarch64, a universal macOS app, and the Windows installer. The Linux packages are built by [nfpm](https://nfpm.goreleaser.com/) from `packaging/linux/nfpm.yaml`, the macOS app by `packaging/macos/package.sh`, and the Windows installer by [Inno Setup](https://jrsoftware.org/isinfo.php) from `packaging/windows/hermit.iss`. A pull request that changes the workflow or `packaging/` builds them all as workflow artifacts, to try before releasing.
+
+The `HERMIT_SENTRY_DSN` repository secret (Settings → Secrets and variables → Actions) is compiled into every build, and a release fails without it. To release:
+
+1. Bump `version` in `Cargo.toml` (and `Cargo.lock`, with `cargo check`), and merge it.
+2. Tag the merge commit and push the tag:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+The workflow checks the tag matches the version, builds everything, and publishes a GitHub release with the installers, `SHA256SUMS` and generated release notes.
+
 ## Project structure
 
 ```
@@ -122,6 +156,10 @@ src/
 assets/
   icon.svg       # App and tray icon (source)
   icon.png       # 64px render of icon.svg, embedded in the binary
+packaging/
+  linux/         # Desktop entry, nfpm config (deb, rpm, Arch) and tarball script
+  macos/         # Hermit.app and .dmg script, and the 1024px icon it is made from
+  windows/       # Inno Setup installer script and the .ico
 .agents/skills/  # Agent skills for AI coding assistants (gpui-kit guides)
 ```
 
