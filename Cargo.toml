@@ -1,7 +1,13 @@
 [package]
 name = "hermit"
-version = "0.1.0"
+version = "0.0.0"
 edition = "2024"
+
+# The version comes from the release's git tag (see .github/workflows/release.yml),
+# which sets HERMIT_VERSION at build time; this one is only for local builds.
+
+[workspace]
+members = ["crates/release"]
 
 [dependencies]
 anyhow = "1.0.105"

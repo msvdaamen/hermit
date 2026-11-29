@@ -10,6 +10,12 @@
 #ifndef Binary
   #error Pass the built executable with /DBinary=<path>
 #endif
+; Windows' file version takes numbers only: a nightly's 1.2.4-nightly29853462 is 1.2.4.
+#if Pos("-", AppVersion) > 0
+  #define AppVersionCore Copy(AppVersion, 1, Pos("-", AppVersion) - 1)
+#else
+  #define AppVersionCore AppVersion
+#endif
 
 [Setup]
 ; Identifies Hermit to Windows across versions, so an upgrade replaces it. Never change it.
@@ -17,6 +23,7 @@ AppId={{79C355B7-878E-49CE-9858-E9F97C0EB798}
 AppName=Hermit
 AppVersion={#AppVersion}
 AppVerName=Hermit {#AppVersion}
+VersionInfoVersion={#AppVersionCore}
 AppPublisher=Hermit
 AppPublisherURL=https://github.com/msvdaamen/hermit
 AppSupportURL=https://github.com/msvdaamen/hermit/issues

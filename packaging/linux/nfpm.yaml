@@ -2,7 +2,9 @@
 # packaging/linux/package.sh sets the environment variables used below.
 name: hermit
 arch: ${NFPM_ARCH}
-version: ${HERMIT_VERSION}
+# package.sh writes the version each package manager sorts right (see there).
+version: ${PACKAGE_VERSION}
+version_schema: none
 release: 1
 section: utils
 priority: optional

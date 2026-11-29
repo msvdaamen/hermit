@@ -10,6 +10,9 @@ set -euo pipefail
 
 binary=$1 version=$2 out=$3
 minimum_macos=${MACOSX_DEPLOYMENT_TARGET:-11.0}
+# macOS reads its short version as <major>.<minor>.<patch>; a nightly's whole
+# version, like 1.2.4-nightly29853462, goes in the build version Finder shows next to it.
+short_version=${version%%-*}
 
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
@@ -50,7 +53,7 @@ cat >"$app/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>$version</string>
+  <string>$short_version</string>
   <key>CFBundleVersion</key>
   <string>$version</string>
   <key>LSApplicationCategoryType</key>
