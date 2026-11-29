@@ -77,6 +77,8 @@ fn window_options(cx: &App) -> WindowOptions {
         window_min_size: Some(size(px(480.), px(360.))),
         // Desktops that draw no title bar (GNOME) get the one `SettingsView` draws.
         window_decorations: Some(WindowDecorations::Server),
+        // The launcher's glass, nearly opaque: see `Theme::surface`.
+        window_background: WindowBackgroundAppearance::Blurred,
         app_id: Some(crate::APP_ID.to_owned()),
         ..WindowOptions::default()
     }
@@ -140,14 +142,19 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let draws_title_bar = matches!(window.window_decorations(), Decorations::Client { .. });
         let theme = cx.theme();
-        let (surface, foreground, muted_foreground) =
-            (theme.surface, theme.foreground, theme.muted_foreground);
+        let (surface, edge, foreground, muted_foreground) = (
+            theme.surface,
+            theme.glass_edge(),
+            theme.foreground,
+            theme.muted_foreground,
+        );
         v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::close))
             .size_full()
             .bg(surface)
+            .shadow(edge)
             .text_color(foreground)
             .when(draws_title_bar, |view| {
                 view.child(self.render_title_bar(cx))

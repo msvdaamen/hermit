@@ -566,6 +566,7 @@ impl Render for LauncherView {
             .on_action(cx.listener(Self::confirm))
             .size_full()
             .bg(cx.theme().background)
+            .shadow(cx.theme().glass_edge())
             .text_color(cx.theme().foreground)
             .rounded(cx.theme().window_radius)
             .child(

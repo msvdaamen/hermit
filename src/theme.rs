@@ -4,11 +4,20 @@
 use gpui_kit::*;
 
 pub struct Theme {
-    /// The launcher surface. Translucent, so the blurred desktop shows through.
-    pub background: Hsla,
-    /// The surface of an ordinary window, such as settings. Opaque, because
-    /// not every compositor blurs what is behind a window.
-    pub surface: Hsla,
+    /// The launcher's glass. Translucent, so the blurred desktop shows
+    /// through, and lighter at the top, as if lit from above. Dark enough that
+    /// light text stays legible over a bright desktop.
+    pub background: Background,
+    /// The surface of an ordinary window, such as settings: the launcher's
+    /// glass, nearly opaque, because not every compositor blurs what is
+    /// behind a window.
+    pub surface: Background,
+    /// The light a glass edge catches along its top.
+    pub edge_highlight: Hsla,
+    /// The fainter light all around a glass edge, and the glow just inside it.
+    pub edge_glow: Hsla,
+    /// The shade along a glass edge's bottom.
+    pub edge_shade: Hsla,
     pub foreground: Hsla,
     /// Secondary text and icons, such as the search field's placeholder.
     pub muted_foreground: Hsla,
@@ -16,7 +25,8 @@ pub struct Theme {
     pub selection: Hsla,
     /// Hairlines between regions.
     pub border: Hsla,
-    /// Behind the selected result row.
+    /// Behind the selected result row. Flat, so the row reads as selected
+    /// rather than as another pane of glass.
     pub item_selected: Hsla,
     /// Behind a result row or button under the pointer; fainter than the
     /// selection.
@@ -45,14 +55,25 @@ impl Global for Theme {}
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            background: hsla(0., 0., 0., 0.5),
-            surface: hsla(0., 0., 0.1, 1.),
+            background: linear_gradient(
+                180.,
+                linear_color_stop(hsla(0., 0., 0.12, 0.62), 0.),
+                linear_color_stop(hsla(0., 0., 0.02, 0.68), 1.),
+            ),
+            surface: linear_gradient(
+                180.,
+                linear_color_stop(hsla(0., 0., 0.1, 0.92), 0.),
+                linear_color_stop(hsla(0., 0., 0.05, 0.95), 1.),
+            ),
+            edge_highlight: hsla(0., 0., 1., 0.22),
+            edge_glow: hsla(0., 0., 1., 0.06),
+            edge_shade: hsla(0., 0., 0., 0.25),
             foreground: hsla(0., 0., 0.98, 1.),
             muted_foreground: hsla(0., 0., 0.98, 0.55),
             selection: hsla(0., 0., 1., 0.25),
             border: hsla(0., 0., 1., 0.1),
-            item_selected: hsla(0., 0., 1., 0.14),
-            item_hover: hsla(0., 0., 1., 0.07),
+            item_selected: hsla(0., 0., 1., 0.1),
+            item_hover: hsla(0., 0., 1., 0.05),
             scrollbar_thumb: hsla(0., 0., 1., 0.22),
             scrollbar_thumb_hover: hsla(0., 0., 1., 0.4),
             danger_foreground: hsla(0., 0.85, 0.72, 1.),
@@ -61,6 +82,24 @@ impl Default for Theme {
             scrollbar_width: px(4.),
             scrollbar_inset: px(2.),
         }
+    }
+}
+
+impl Theme {
+    /// The rim of a glass surface, drawn inside its bounds: a highlight along
+    /// the top, a hairline and a soft glow all around, and shade along the
+    /// bottom. Together they give the pane its thickness.
+    pub fn glass_edge(&self) -> Vec<BoxShadow> {
+        vec![
+            BoxShadow::new(px(0.), px(0.), self.edge_glow)
+                .blur_radius(px(12.))
+                .inset(),
+            BoxShadow::new(px(0.), px(0.), self.edge_glow)
+                .spread_radius(px(1.))
+                .inset(),
+            BoxShadow::new(px(0.), px(1.), self.edge_highlight).inset(),
+            BoxShadow::new(px(0.), px(-1.), self.edge_shade).inset(),
+        ]
     }
 }
 
