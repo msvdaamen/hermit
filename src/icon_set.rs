@@ -17,6 +17,10 @@ pub struct IconSet {
 
 impl IconSet {
     /// A set of one file, drawn at every size.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only Linux reads app icons so far")
+    )]
     pub fn single(file: Arc<Path>) -> Self {
         Self {
             files: vec![(0, file)],
@@ -25,6 +29,10 @@ impl IconSet {
 
     /// A set of files, each with the size in device pixels it was made for.
     /// Returns `None` when there are none.
+    #[cfg_attr(
+        all(not(target_os = "linux"), not(test)),
+        expect(dead_code, reason = "only Linux reads app icons so far")
+    )]
     pub fn new(files: impl IntoIterator<Item = (u32, Arc<Path>)>) -> Option<Self> {
         let mut files: Vec<_> = files.into_iter().collect();
         files.sort_by_key(|(pixels, _)| *pixels);
