@@ -25,8 +25,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # Baked into the binary at compile time, so installed builds report to Sentry.
-  # Empty (on forks, or before the secret is set) builds send nothing.
-  HERMIT_SENTRY_DSN: ${{ secrets.HERMIT_SENTRY_DSN }}
+  # The SENTRY_DSN repository variable; a DSN is not secret, since it can be read
+  # out of the binary. Without it (e.g. on forks) builds send nothing.
+  HERMIT_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
   NFPM_VERSION: 2.49.0
   # The oldest macOS the app runs on: the first with Apple silicon.
   MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -57,7 +58,7 @@ jobs:
       - name: Check a release reports telemetry
         if: startsWith(github.ref, 'refs/tags/') && env.HERMIT_SENTRY_DSN == ''
         run: |
-          echo "::error::The HERMIT_SENTRY_DSN secret is not set, so this release would send no telemetry."
+          echo "::error::The SENTRY_DSN repository variable is not set, so this release would send no telemetry."
           exit 1
 
   linux:

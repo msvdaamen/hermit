@@ -123,7 +123,7 @@ cargo build --release
 
 [`release.yml`](.github/workflows/release.yml) builds every installer: Linux packages on Ubuntu 22.04 (so the binary runs on any distribution with glibc 2.35 or newer) for x86_64 and aarch64, a universal macOS app, and the Windows installer. The Linux packages are built by [nfpm](https://nfpm.goreleaser.com/) from `packaging/linux/nfpm.yaml`, the macOS app by `packaging/macos/package.sh`, and the Windows installer by [Inno Setup](https://jrsoftware.org/isinfo.php) from `packaging/windows/hermit.iss`. A pull request that changes the workflow or `packaging/` builds them all as workflow artifacts, to try before releasing.
 
-The `HERMIT_SENTRY_DSN` repository secret (Settings → Secrets and variables → Actions) is compiled into every build, and a release fails without it. To release:
+The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Actions → Variables) is compiled into every build as `HERMIT_SENTRY_DSN`, and a release fails without it. To release:
 
 1. Bump `version` in `Cargo.toml` (and `Cargo.lock`, with `cargo check`), and merge it.
 2. Tag the merge commit and push the tag:
