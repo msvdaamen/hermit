@@ -47,10 +47,10 @@ impl RenderOnce for CommandInput {
 
         h_flex()
             .w_full()
-            .gap_3()
+            .gap_2p5()
             .px_4()
-            .py_3()
-            .text_lg()
+            .py_2p5()
+            .text_base()
             .child(div().text_color(muted_foreground).child(IconName::Search))
             .child(div().flex_1().child(Input::new(&self.state)))
     }
