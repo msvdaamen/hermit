@@ -1,0 +1,45 @@
+# Linux packages (deb, rpm, Arch) built by nfpm from a prebuilt binary.
+# packaging/linux/package.sh sets the environment variables used below.
+name: hermit
+arch: ${NFPM_ARCH}
+# package.sh writes the version each package manager sorts right (see there).
+version: ${PACKAGE_VERSION}
+version_schema: none
+release: 1
+section: utils
+priority: optional
+maintainer: Hermit <https://github.com/msvdaamen/hermit>
+description: Keyboard-driven launcher, inspired by Raycast.
+homepage: https://github.com/msvdaamen/hermit
+
+# GPUI links libxkbcommon and loads Wayland and Vulkan at runtime; the hotkey
+# goes through the desktop portal.
+overrides:
+  deb:
+    depends: [libxkbcommon0, libwayland-client0, libvulkan1]
+    recommends: [xdg-desktop-portal]
+  rpm:
+    depends: [libxkbcommon, libwayland-client, vulkan-loader]
+    recommends: [xdg-desktop-portal]
+  archlinux:
+    depends: [libxkbcommon, wayland, vulkan-icd-loader]
+    # Arch has no "recommends"; optional dependencies are only listed.
+    suggests: [xdg-desktop-portal]
+
+contents:
+  # package.sh copies the binary here.
+  - src: target/package/hermit
+    dst: /usr/bin/hermit
+    file_info:
+      mode: 0755
+  - src: packaging/linux/dev.hermit.Hermit.desktop
+    dst: /usr/share/applications/dev.hermit.Hermit.desktop
+  # Starts Hermit at login. Turn it off in the desktop's autostart settings.
+  - src: packaging/linux/dev.hermit.Hermit.desktop
+    dst: /etc/xdg/autostart/dev.hermit.Hermit.desktop
+    type: config
+  - src: assets/icon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg
+
+archlinux:
+  packager: Hermit <https://github.com/msvdaamen/hermit>

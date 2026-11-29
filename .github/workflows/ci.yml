@@ -76,7 +76,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Run clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})
@@ -99,6 +99,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Build tests
-        run: cargo test --all-targets --locked --no-run
+        run: cargo test --workspace --all-targets --locked --no-run
       - name: Run tests
-        run: cargo test --all-targets --locked
+        run: cargo test --workspace --all-targets --locked

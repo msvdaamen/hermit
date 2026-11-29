@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Hermit
+GenericName=Launcher
+Comment=Keyboard-driven launcher
+Exec=hermit
+Icon=dev.hermit.Hermit
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+Keywords=launcher;search;run;

@@ -20,6 +20,14 @@ use gpui_kit::*;
 /// Reverse-DNS application id, shared by the window and the desktop portal.
 pub const APP_ID: &str = "dev.hermit.Hermit";
 
+/// Hermit's version. The release workflow sets `HERMIT_VERSION` from the release's
+/// tag, like `1.2.3` or a nightly's `1.2.4-nightly29853462`; other builds use
+/// Cargo.toml's placeholder.
+pub const VERSION: &str = match option_env!("HERMIT_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Keeps the global hotkey registered for the lifetime of the application.
 struct HotkeyRegistration {
     _listener: hotkey::HotkeyListener,

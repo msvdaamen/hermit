@@ -260,11 +260,11 @@ fn resolve_dsn(
     }
 }
 
-/// The environment defaults to `development` in debug builds and `production` in
-/// release builds; `SENTRY_ENVIRONMENT` overrides it.
+/// The environment defaults to `development` in debug builds, `nightly` in nightly
+/// builds and `production` in other release builds; `SENTRY_ENVIRONMENT` overrides it.
 fn client_options(dsn: Dsn) -> ClientOptions {
     let mut options = ClientOptions::new()
-        .maybe_release(sentry::release_name!())
+        .release(format!("hermit@{}", crate::VERSION))
         .server_name(SERVICE_NAME)
         .send_default_pii(false)
         // One session per run, for crash-free rates per release.
@@ -277,7 +277,21 @@ fn client_options(dsn: Dsn) -> ClientOptions {
             move |event| Some(scrub_event(event, home.as_deref()))
         });
     options.dsn = Some(dsn);
+    if std::env::var_os("SENTRY_ENVIRONMENT").is_none() && is_nightly(crate::VERSION) {
+        options.environment = Some("nightly".into());
+    }
     options
+}
+
+/// Whether the version is a nightly's, like `1.2.4-nightly29853462`.
+fn is_nightly(version: &str) -> bool {
+    version.split_once('-').is_some_and(|(_, pre)| {
+        pre.split('.').any(|part| {
+            part.strip_prefix("nightly").is_some_and(|minutes| {
+                !minutes.is_empty() && minutes.bytes().all(|b| b.is_ascii_digit())
+            })
+        })
+    })
 }
 
 /// Removes the home directory from the paths of the loaded libraries that crash
@@ -297,7 +311,15 @@ fn scrub_event(mut event: Event<'static>, home: Option<&Path>) -> Event<'static>
 
 #[cfg(test)]
 mod tests {
-    use super::{DsnSource, resolve_dsn};
+    use super::{DsnSource, is_nightly, resolve_dsn};
+
+    #[test]
+    fn tells_nightlies_from_releases() {
+        assert!(is_nightly("1.2.4-nightly29853462"));
+        assert!(!is_nightly("1.2.4"));
+        assert!(!is_nightly("1.3.0-rc.1"));
+        assert!(!is_nightly("1.3.0-nightly"));
+    }
 
     const DSN: &str = "https://key@o1.ingest.sentry.io/2";
 
