@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use super::{ItemKind, SearchItem};
 use crate::apps;
+use crate::commands::Command;
 use crate::telemetry::metrics;
 
 /// Every item the launcher can find. Observe it to learn when a source has
@@ -69,9 +70,19 @@ struct Scan {
 impl Global for Scan {}
 
 pub fn init(cx: &mut App) {
-    cx.set_global(Catalog::default());
+    let mut catalog = Catalog::default();
+    // Hermit's own commands never change while it runs, so they are listed once.
+    catalog.set_items(ItemKind::Command, command_items());
+    cx.set_global(catalog);
     cx.set_global(Scan::default());
     refresh(cx);
+}
+
+fn command_items() -> Vec<Arc<SearchItem>> {
+    Command::ALL
+        .iter()
+        .map(|&command| Arc::new(SearchItem::from_command(command)))
+        .collect()
 }
 
 /// Rescans the sources in the background, so apps installed or removed since

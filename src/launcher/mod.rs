@@ -393,7 +393,7 @@ impl LauncherView {
 
         let kind = item.kind().as_str();
         let _span = tracing::info_span!("launcher.open_item", item.kind = kind).entered();
-        match item.action().perform() {
+        match item.action().perform(cx) {
             Ok(()) => {
                 metrics::count("hermit.launcher.item_opens", &[("item.kind", kind)]);
                 self.close_reason = Some(CloseReason::Opened);
@@ -606,24 +606,22 @@ mod tests {
 
     use super::LauncherView;
     use crate::apps::Launch;
+    use crate::commands::Command;
     use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem};
 
+    fn app(title: &str) -> Arc<SearchItem> {
+        Arc::new(SearchItem::new(
+            ItemId::new(ItemKind::Application, title),
+            ItemKind::Application,
+            title.into(),
+            None,
+            &[],
+            ItemAction::OpenApplication(Launch::placeholder()),
+        ))
+    }
+
     fn catalog(titles: &[&str]) -> Catalog {
-        Catalog::with_items(
-            titles
-                .iter()
-                .map(|title| {
-                    Arc::new(SearchItem::new(
-                        ItemId::new(ItemKind::Application, title),
-                        ItemKind::Application,
-                        (*title).into(),
-                        None,
-                        &[],
-                        ItemAction::OpenApplication(Launch::placeholder()),
-                    ))
-                })
-                .collect(),
-        )
+        Catalog::with_items(titles.iter().map(|title| app(title)).collect())
     }
 
     fn rows(window: &Window) -> Vec<String> {
@@ -643,12 +641,16 @@ mod tests {
     }
 
     fn open_launcher(cx: &mut TestAppContext, titles: &[&str]) -> AnyWindowHandle {
-        let catalog = catalog(titles);
+        open_launcher_with(cx, catalog(titles))
+    }
+
+    fn open_launcher_with(cx: &mut TestAppContext, catalog: Catalog) -> AnyWindowHandle {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx);
             cx.set_global(catalog);
             super::init(cx);
+            crate::settings::init(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     Default::default(),
@@ -771,5 +773,26 @@ mod tests {
             assert_eq!(selected(window).as_deref(), Some("Firefox"));
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_settings_command_opens_the_settings_window(cx: &mut TestAppContext) {
+        let catalog = Catalog::with_items(vec![
+            app("Settings"),
+            Arc::new(SearchItem::from_command(Command::OpenSettings)),
+        ]);
+        let handle = open_launcher_with(cx, catalog);
+        act(cx, handle, |window, cx| window.input("settings", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Settings", "Hermit Settings"]);
+        })
+        .unwrap();
+
+        act(cx, handle, |window, cx| window.press("down", cx)).unwrap();
+        // The launcher closes, and the settings window takes its place.
+        assert!(act(cx, handle, |window, cx| window.press("enter", cx)).is_err());
+        let windows = cx.update(|cx| cx.windows());
+        assert_eq!(windows.len(), 1);
+        assert_ne!(windows[0], handle);
     }
 }

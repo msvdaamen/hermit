@@ -64,7 +64,9 @@ Hermit finds applications the way each platform lists them:
 
 **Known gap (Wayland):** Hermit does not yet pass an activation token to the apps it opens, because GPUI has no public API to request one. A new window usually still gets focus, but an app that is already running (say Firefox, behind other windows) may only flash in the taskbar instead of coming to the front.
 
-Hermit rescans every time the launcher opens, so apps you install or remove show up without a restart. Applications are the first kind of result; commands, settings and shortcuts will join them in the same list.
+Hermit rescans every time the launcher opens, so apps you install or remove show up without a restart.
+
+Beside applications, the launcher lists Hermit's own commands. The first is **Hermit Settings** (found by typing "settings" or "preferences"), which opens Hermit's settings window. It has no settings yet. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
 ### Tray icon
 
