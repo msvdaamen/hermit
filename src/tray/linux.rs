@@ -56,6 +56,12 @@ impl ksni::Tray for HermitTray {
                 ..StandardItem::default()
             }
             .into(),
+            StandardItem {
+                label: "Settings…".to_owned(),
+                activate: Box::new(|tray: &mut Self| tray.send(TrayAction::Settings)),
+                ..StandardItem::default()
+            }
+            .into(),
             ksni::MenuItem::Separator,
             StandardItem {
                 label: "Quit".to_owned(),

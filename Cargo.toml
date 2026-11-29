@@ -9,6 +9,13 @@ edition = "2024"
 [workspace]
 members = ["crates/release"]
 
+# Hermit sits in memory all day and is downloaded as one binary, so releases
+# trade build time for size: whole-program optimization took the Linux binary
+# from 60 MB to 41 MB. Symbols stay in: crash reports name functions with them.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
 [dependencies]
 anyhow = "1.0.105"
 dirs = "7.0.0"

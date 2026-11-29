@@ -16,6 +16,8 @@ use gpui_kit::{App, Task};
 pub enum TrayAction {
     /// Show the launcher (left click, or "Open Hermit" in the menu).
     Open,
+    /// Open the settings window.
+    Settings,
     /// Quit the application.
     Quit,
 }

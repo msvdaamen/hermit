@@ -64,6 +64,7 @@ impl Application {
 }
 
 /// How to open an application.
+#[derive(PartialEq, Eq)]
 pub struct Launch(platform::Launch);
 
 impl Launch {
@@ -89,11 +90,17 @@ pub fn discover() -> Vec<Application> {
 
 /// Waits for a launched process on a thread of its own, so it does not stay a
 /// zombie after it exits. Hermit outlives most of the apps it opens.
+///
+/// `before_waiting` runs on that thread first, while the process is certain to
+/// still have its process id: the place for slow work on a new process.
 #[cfg(unix)]
-fn reap(mut child: std::process::Child) {
+fn reap(mut child: std::process::Child, before_waiting: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("hermit-reaper".to_owned())
-        .spawn(move || child.wait());
+        .spawn(move || {
+            before_waiting();
+            child.wait()
+        });
     if let Err(error) = spawned {
         tracing::warn!("could not wait for a launched app: {error}");
     }

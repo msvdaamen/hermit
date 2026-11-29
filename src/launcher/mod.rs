@@ -171,7 +171,7 @@ pub fn show(trigger: Trigger, cx: &mut App) {
 }
 
 /// Closes the launcher. Returns whether it was open.
-fn close(cx: &mut App) -> bool {
+pub fn close(cx: &mut App) -> bool {
     let Some(handle) = cx.global_mut::<LauncherWindow>().handle.take() else {
         return false;
     };
@@ -256,8 +256,7 @@ impl LauncherView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The launcher opens ready to type into. Nothing else in it takes focus, so
         // clicking elsewhere in the window leaves the search field focused.
-        let query =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search apps and commands…"));
+        let query = CommandInput::new_state("Search apps and commands…", window, cx);
         window.focus(&query.focus_handle(cx), cx);
 
         window.set_client_corner_radii(Corners::all(cx.theme().window_radius));
@@ -401,7 +400,9 @@ impl LauncherView {
             }
             Err(error) => {
                 tracing::error!("could not open the selected {kind}: {error:#}");
-                self.error = Some(format!("Could not open “{}”", item.title()).into());
+                // The reason too: it is often something the user can fix,
+                // such as a missing terminal emulator.
+                self.error = Some(format!("Could not open “{}”: {error:#}", item.title()).into());
                 cx.notify();
             }
         }
@@ -767,10 +768,14 @@ mod tests {
             window.render_frame(cx);
             window.press("down", cx);
             window.press("enter", cx);
-            // The placeholder app cannot be opened: the launcher stays open and says so.
-            assert_eq!(
-                window.find("error").label(),
-                Some("Could not open “Firefox”")
+            // The placeholder app cannot be opened: the launcher stays open and
+            // says so, with the reason, which differs by platform.
+            let error = window.find("error").label().map(str::to_owned);
+            assert!(
+                error.as_deref().is_some_and(|error| {
+                    error.starts_with("Could not open “Firefox”: the app has no ")
+                }),
+                "{error:?}"
             );
             assert_eq!(selected(window).as_deref(), Some("Firefox"));
         })

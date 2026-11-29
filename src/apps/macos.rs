@@ -14,7 +14,7 @@ use anyhow::Context as _;
 use super::Application;
 use crate::telemetry::private_path;
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {
     bundle: PathBuf,
 }
@@ -55,7 +55,7 @@ pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .with_context(|| format!("opening {}", private_path(&launch.bundle)))?;
-    super::reap(child);
+    super::reap(child, || ());
     Ok(())
 }
 

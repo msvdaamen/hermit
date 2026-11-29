@@ -69,6 +69,7 @@ impl From<&ItemId> for ElementId {
 }
 
 /// What opening an item does.
+#[derive(PartialEq, Eq)]
 pub enum ItemAction {
     OpenApplication(apps::Launch),
     RunCommand(Command),
@@ -87,6 +88,7 @@ impl ItemAction {
 }
 
 /// One entry in the launcher's list.
+#[derive(PartialEq, Eq)]
 pub struct SearchItem {
     id: ItemId,
     kind: ItemKind,
