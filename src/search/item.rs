@@ -1,0 +1,170 @@
+//! One thing the launcher can find and open.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::{ElementId, SharedString};
+
+use crate::apps::{self, Application};
+use crate::icon_set::IconSet;
+
+/// What sort of thing an item is. Each kind is a section of the launcher's
+/// list, and a source in the [`Catalog`](super::Catalog).
+///
+/// Declared in the order the sections are listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ItemKind {
+    Application,
+}
+
+impl ItemKind {
+    /// The kind in telemetry and item ids.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Application => "application",
+        }
+    }
+
+    /// Names one item of this kind, next to it in mixed results.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Application => "Application",
+        }
+    }
+
+    /// Titles the section that lists every item of this kind.
+    pub fn section_title(self) -> &'static str {
+        match self {
+            Self::Application => "Applications",
+        }
+    }
+
+    /// Shown when an item has no icon of its own, or it fails to load.
+    pub fn fallback_icon(self) -> IconName {
+        match self {
+            Self::Application => IconName::AppWindow,
+        }
+    }
+}
+
+/// Identifies an item across rescans, so a selection survives them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ItemId(SharedString);
+
+impl ItemId {
+    /// `key` identifies the item among those of its kind.
+    pub fn new(kind: ItemKind, key: &str) -> Self {
+        Self(format!("{}:{key}", kind.as_str()).into())
+    }
+}
+
+impl From<&ItemId> for ElementId {
+    fn from(id: &ItemId) -> Self {
+        ElementId::Name(id.0.clone())
+    }
+}
+
+/// What opening an item does.
+pub enum ItemAction {
+    OpenApplication(apps::Launch),
+}
+
+impl ItemAction {
+    pub fn perform(&self) -> anyhow::Result<()> {
+        match self {
+            Self::OpenApplication(launch) => launch.open(),
+        }
+    }
+}
+
+/// One entry in the launcher's list.
+pub struct SearchItem {
+    id: ItemId,
+    kind: ItemKind,
+    title: SharedString,
+    subtitle: Option<SharedString>,
+    icon: Option<IconSet>,
+    /// The title followed by every other word the item is found by.
+    match_text: SharedString,
+    action: ItemAction,
+}
+
+impl SearchItem {
+    /// `terms` are other words the item should be found by, such as keywords.
+    pub fn new(
+        id: ItemId,
+        kind: ItemKind,
+        title: SharedString,
+        subtitle: Option<SharedString>,
+        terms: &[SharedString],
+        action: ItemAction,
+    ) -> Self {
+        let match_text = std::iter::once(&title)
+            .chain(&subtitle)
+            .chain(terms)
+            .map(SharedString::as_ref)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into();
+        Self {
+            id,
+            kind,
+            title,
+            subtitle,
+            icon: None,
+            match_text,
+            action,
+        }
+    }
+
+    pub fn from_application(application: Application) -> Self {
+        let id = ItemId::new(ItemKind::Application, application.id());
+        let title = application.name().clone();
+        let subtitle = application.description().cloned();
+        let keywords = application.keywords().to_vec();
+        let icon = application.icon().cloned();
+        Self::new(
+            id,
+            ItemKind::Application,
+            title,
+            subtitle,
+            &keywords,
+            ItemAction::OpenApplication(application.into_launch()),
+        )
+        .with_icon(icon)
+    }
+
+    /// An icon to show instead of the kind's.
+    pub fn with_icon(mut self, icon: Option<IconSet>) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    pub fn id(&self) -> &ItemId {
+        &self.id
+    }
+
+    pub fn kind(&self) -> ItemKind {
+        self.kind
+    }
+
+    pub fn title(&self) -> &SharedString {
+        &self.title
+    }
+
+    /// Secondary text shown after the title, such as "Web Browser".
+    pub fn subtitle(&self) -> Option<&SharedString> {
+        self.subtitle.as_ref()
+    }
+
+    pub fn icon(&self) -> Option<&IconSet> {
+        self.icon.as_ref()
+    }
+
+    /// The title and every other word the item is found by, space separated.
+    pub fn match_text(&self) -> &str {
+        &self.match_text
+    }
+
+    pub fn action(&self) -> &ItemAction {
+        &self.action
+    }
+}

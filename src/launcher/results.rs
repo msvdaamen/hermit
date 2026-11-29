@@ -1,0 +1,262 @@
+//! The launcher's list: the items that match the query, in sections, with
+//! one of them selected.
+
+use std::sync::Arc;
+
+use crate::search::{ItemId, MatchText, Ranker, SearchItem};
+
+/// The header over ranked results, which mix every kind of item.
+const RESULTS_TITLE: &str = "Results";
+
+/// One line of the list.
+pub enum Row {
+    /// Titles the items below it.
+    Header(&'static str),
+    Item(Arc<SearchItem>),
+}
+
+/// What happens to the selection when the rows are rebuilt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// Select the best match: the query changed.
+    First,
+    /// Keep the selected item if it is still listed: the items were rescanned.
+    Keep,
+}
+
+#[derive(Default)]
+pub struct Results {
+    rows: Vec<Row>,
+    /// The indices of the item rows in `rows`, in order.
+    item_rows: Vec<usize>,
+    /// The index in `item_rows` of the selected item.
+    selected: Option<usize>,
+    /// Whether ranked results mix kinds under one header, so each row names
+    /// its kind.
+    is_mixed: bool,
+}
+
+impl Results {
+    /// Rebuilds the rows for `query`. A blank query lists every item in a
+    /// section per kind; otherwise the matches are listed best first.
+    pub fn update(
+        &mut self,
+        query: &str,
+        items: &[Arc<SearchItem>],
+        ranker: &mut Ranker,
+        selection: Selection,
+    ) {
+        let kept = match selection {
+            Selection::First => None,
+            Selection::Keep => self.selected_item().map(|item| item.id().clone()),
+        };
+
+        let ranked = ranker.rank(query, items, |item| MatchText {
+            title: item.title(),
+            all: item.match_text(),
+        });
+        self.is_mixed = !query.trim().is_empty();
+        self.rows.clear();
+        if self.is_mixed {
+            if !ranked.is_empty() {
+                self.rows.push(Row::Header(RESULTS_TITLE));
+            }
+            self.rows
+                .extend(ranked.into_iter().map(|ix| Row::Item(items[ix].clone())));
+        } else {
+            // A blank query keeps the catalog's order: grouped by kind.
+            let mut kind = None;
+            for item in items {
+                if kind != Some(item.kind()) {
+                    kind = Some(item.kind());
+                    self.rows.push(Row::Header(item.kind().section_title()));
+                }
+                self.rows.push(Row::Item(item.clone()));
+            }
+        }
+
+        self.item_rows = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row, Row::Item(_)))
+            .map(|(row_ix, _)| row_ix)
+            .collect();
+        self.selected = kept
+            .and_then(|id| self.position_of(&id))
+            .or_else(|| (!self.item_rows.is_empty()).then_some(0));
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    pub fn has_items(&self) -> bool {
+        !self.item_rows.is_empty()
+    }
+
+    /// Whether each row should name its kind.
+    pub fn is_mixed(&self) -> bool {
+        self.is_mixed
+    }
+
+    pub fn selected_item(&self) -> Option<&Arc<SearchItem>> {
+        match &self.rows[self.selected_row_ix()?] {
+            Row::Item(item) => Some(item),
+            Row::Header(_) => None,
+        }
+    }
+
+    /// The selected item's index in [`rows`](Self::rows).
+    pub fn selected_row_ix(&self) -> Option<usize> {
+        self.selected.map(|ix| self.item_rows[ix])
+    }
+
+    /// Moves the selection by `delta` items, stopping at either end.
+    /// Returns whether it moved.
+    pub fn select_by(&mut self, delta: isize) -> bool {
+        let Some(last) = self.item_rows.len().checked_sub(1) else {
+            return false;
+        };
+        let current = self.selected.unwrap_or(0);
+        let next = current.saturating_add_signed(delta).min(last);
+        let moved = self.selected != Some(next);
+        self.selected = Some(next);
+        moved
+    }
+
+    /// Selects the item with `id`. Returns whether it is listed.
+    pub fn select(&mut self, id: &ItemId) -> bool {
+        let position = self.position_of(id);
+        if position.is_some() {
+            self.selected = position;
+        }
+        position.is_some()
+    }
+
+    fn position_of(&self, id: &ItemId) -> Option<usize> {
+        self.item_rows
+            .iter()
+            .position(|&row_ix| match &self.rows[row_ix] {
+                Row::Item(item) => item.id() == id,
+                Row::Header(_) => false,
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apps::Launch;
+    use crate::search::{ItemAction, ItemKind};
+
+    fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
+        titles
+            .iter()
+            .map(|title| {
+                Arc::new(SearchItem::new(
+                    ItemId::new(ItemKind::Application, title),
+                    ItemKind::Application,
+                    (*title).into(),
+                    None,
+                    &[],
+                    ItemAction::OpenApplication(Launch::placeholder()),
+                ))
+            })
+            .collect()
+    }
+
+    fn titles(results: &Results) -> Vec<String> {
+        results
+            .rows()
+            .iter()
+            .map(|row| match row {
+                Row::Header(title) => format!("# {title}"),
+                Row::Item(item) => item.title().to_string(),
+            })
+            .collect()
+    }
+
+    fn selected(results: &Results) -> Option<String> {
+        results.selected_item().map(|item| item.title().to_string())
+    }
+
+    fn results(query: &str, items: &[Arc<SearchItem>]) -> Results {
+        let mut results = Results::default();
+        results.update(query, items, &mut Ranker::new(), Selection::First);
+        results
+    }
+
+    #[test]
+    fn a_blank_query_lists_every_item_under_its_kind() {
+        let results = results("", &items(&["Files", "Firefox"]));
+        assert_eq!(titles(&results), ["# Applications", "Files", "Firefox"]);
+        assert!(!results.is_mixed());
+        assert_eq!(selected(&results).as_deref(), Some("Files"));
+    }
+
+    #[test]
+    fn a_query_lists_ranked_results_and_selects_the_best() {
+        let results = results("fire", &items(&["Files", "Firefox"]));
+        assert_eq!(titles(&results), ["# Results", "Firefox"]);
+        assert!(results.is_mixed());
+        assert_eq!(selected(&results).as_deref(), Some("Firefox"));
+        assert_eq!(results.selected_row_ix(), Some(1));
+    }
+
+    #[test]
+    fn no_match_leaves_no_rows_and_no_selection() {
+        let results = results("zzz", &items(&["Files", "Firefox"]));
+        assert!(results.rows().is_empty());
+        assert!(!results.has_items());
+        assert_eq!(selected(&results), None);
+    }
+
+    #[test]
+    fn moving_the_selection_skips_headers_and_stops_at_the_ends() {
+        let mut results = results("", &items(&["A", "B", "C"]));
+        assert!(!results.select_by(-1));
+        assert_eq!(selected(&results).as_deref(), Some("A"));
+        assert!(results.select_by(1));
+        assert_eq!(selected(&results).as_deref(), Some("B"));
+        assert!(results.select_by(10));
+        assert_eq!(selected(&results).as_deref(), Some("C"));
+        assert!(!results.select_by(1));
+        assert_eq!(results.selected_row_ix(), Some(3));
+    }
+
+    #[test]
+    fn a_rescan_keeps_the_selected_item() {
+        let mut results = results("", &items(&["A", "B", "C"]));
+        results.select_by(2);
+        // "C" moves up when "A" is uninstalled.
+        results.update("", &items(&["B", "C"]), &mut Ranker::new(), Selection::Keep);
+        assert_eq!(selected(&results).as_deref(), Some("C"));
+
+        // Once it is gone too, the first item is selected.
+        results.update("", &items(&["B"]), &mut Ranker::new(), Selection::Keep);
+        assert_eq!(selected(&results).as_deref(), Some("B"));
+    }
+
+    #[test]
+    fn a_new_query_selects_the_first_match() {
+        let mut results = results("", &items(&["Alpha", "Beta", "Alphabet"]));
+        results.select_by(2);
+        results.update(
+            "al",
+            &items(&["Alpha", "Beta", "Alphabet"]),
+            &mut Ranker::new(),
+            Selection::First,
+        );
+        assert_eq!(selected(&results).as_deref(), Some("Alpha"));
+    }
+
+    #[test]
+    fn selects_an_item_by_id() {
+        let mut results = results("", &items(&["A", "B"]));
+        assert!(results.select(&ItemId::new(ItemKind::Application, "B")));
+        assert_eq!(selected(&results).as_deref(), Some("B"));
+        assert!(!results.select(&ItemId::new(ItemKind::Application, "Z")));
+        assert_eq!(selected(&results).as_deref(), Some("B"));
+    }
+}

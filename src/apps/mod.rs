@@ -1,0 +1,100 @@
+//! Installed applications: finding them and opening them.
+//!
+//! Each platform has its own idea of an installed application: a `.desktop`
+//! entry on Linux, an `.app` bundle on macOS, a Start menu shortcut on Windows.
+//! [`discover`] reads them into [`Application`]s; [`Launch::open`] opens one.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(target_os = "windows")]
+use windows as platform;
+
+use gpui_kit::SharedString;
+
+use crate::icon_set::IconSet;
+
+/// An installed application, as the platform describes it.
+pub struct Application {
+    id: SharedString,
+    name: SharedString,
+    description: Option<SharedString>,
+    keywords: Vec<SharedString>,
+    icon: Option<IconSet>,
+    launch: Launch,
+}
+
+impl Application {
+    /// Identifies the application across rescans: the desktop file id on
+    /// Linux, the bundle or shortcut path elsewhere.
+    pub fn id(&self) -> &SharedString {
+        &self.id
+    }
+
+    pub fn name(&self) -> &SharedString {
+        &self.name
+    }
+
+    /// A short description, such as "Web Browser".
+    pub fn description(&self) -> Option<&SharedString> {
+        self.description.as_ref()
+    }
+
+    /// Other words the application should be found by.
+    pub fn keywords(&self) -> &[SharedString] {
+        &self.keywords
+    }
+
+    /// The application's icon, as image files (PNG or SVG) per size.
+    pub fn icon(&self) -> Option<&IconSet> {
+        self.icon.as_ref()
+    }
+
+    pub fn into_launch(self) -> Launch {
+        self.launch
+    }
+}
+
+/// How to open an application.
+pub struct Launch(platform::Launch);
+
+impl Launch {
+    /// Starts the application, detached from Hermit.
+    pub fn open(&self) -> anyhow::Result<()> {
+        platform::open(&self.0)
+    }
+
+    /// Stands in for a real app in tests. Opening it fails on every platform.
+    #[cfg(test)]
+    pub fn placeholder() -> Self {
+        Self(platform::Launch::default())
+    }
+}
+
+/// Reads the installed applications, sorted by name. Blocks on the file
+/// system, so call it off the main thread.
+pub fn discover() -> Vec<Application> {
+    let mut applications = platform::discover();
+    applications.sort_by_cached_key(|application| application.name.to_lowercase());
+    applications
+}
+
+/// Waits for a launched process on a thread of its own, so it does not stay a
+/// zombie after it exits. Hermit outlives most of the apps it opens.
+#[cfg(unix)]
+fn reap(mut child: std::process::Child) {
+    let spawned = std::thread::Builder::new()
+        .name("hermit-reaper".to_owned())
+        .spawn(move || child.wait());
+    if let Err(error) = spawned {
+        tracing::warn!("could not wait for a launched app: {error}");
+    }
+}
