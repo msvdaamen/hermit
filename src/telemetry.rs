@@ -11,22 +11,28 @@
 //! 1. `SENTRY_DSN` in the environment at runtime (set but empty turns sending off);
 //! 2. `HERMIT_SENTRY_DSN`, set in the environment when Hermit is compiled.
 //!
-//! Without either, nothing is sent.
+//! Without either, nothing is sent. The user can also turn sending off in the
+//! settings window, which takes effect at once through [`TelemetrySwitch`].
 //!
 //! Sent data must not identify the user: log file system paths through
 //! [`private_path`].
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::Context as _;
 use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
 use sentry::protocol::{DebugImage, Event};
+use sentry::transports::DefaultTransportFactory;
 use sentry::types::Dsn;
-use sentry::{ClientInitGuard, ClientOptions, SessionMode};
+use sentry::{
+    ClientInitGuard, ClientOptions, Envelope, SessionMode, Transport, TransportFactory,
+    TransportOptions,
+};
 use tracing::Level;
 use tracing_subscriber::filter::{EnvFilter, Targets};
 use tracing_subscriber::prelude::*;
@@ -49,9 +55,15 @@ const DEFAULT_LOG_FILTER: &str = "hermit=info";
 #[must_use = "telemetry stops when this is dropped"]
 pub struct Telemetry {
     client: Option<ClientInitGuard>,
+    switch: TelemetrySwitch,
 }
 
 impl Telemetry {
+    /// Turns sending on and off while Hermit runs.
+    pub fn switch(&self) -> TelemetrySwitch {
+        self.switch.clone()
+    }
+
     /// Ends the session, sends pending telemetry and stops sending. Waits at most
     /// [`SHUTDOWN_TIMEOUT`]; later calls do nothing.
     pub fn shutdown(&mut self) {
@@ -96,14 +108,37 @@ impl Drop for Telemetry {
     }
 }
 
+/// Turns sending telemetry on and off. Telemetry is still recorded while off, but
+/// none of it leaves the machine: the transport drops it.
+#[derive(Clone, Debug)]
+pub struct TelemetrySwitch {
+    sending: Arc<AtomicBool>,
+}
+
+impl TelemetrySwitch {
+    pub fn set(&self, sending: bool) {
+        if self.sending.swap(sending, Ordering::Relaxed) != sending {
+            if sending {
+                tracing::info!("telemetry turned on");
+            } else {
+                tracing::info!("telemetry turned off");
+            }
+        }
+    }
+}
+
 /// Installs the global `tracing` subscriber and, when a DSN is configured, the
-/// Sentry client. Records from the `log` crate (GPUI and other dependencies) are
-/// routed through `tracing` too.
+/// Sentry client, sending only while `sending` (see [`TelemetrySwitch`]). Records
+/// from the `log` crate (GPUI and other dependencies) are routed through `tracing`
+/// too.
 ///
 /// # Panics
 ///
 /// When a global `tracing` subscriber or `log` logger is already installed.
-pub fn init() -> Telemetry {
+pub fn init(sending: bool) -> Telemetry {
+    let switch = TelemetrySwitch {
+        sending: Arc::new(AtomicBool::new(sending)),
+    };
     let env = |name: &str| std::env::var(name).ok();
     let dsn = resolve_dsn(env, BUILT_IN_DSN).map(|(dsn, source)| {
         dsn.parse::<Dsn>()
@@ -111,7 +146,7 @@ pub fn init() -> Telemetry {
             .with_context(|| format!("{source} is not a valid Sentry DSN"))
     });
     let client = match &dsn {
-        Some(Ok((dsn, _))) => Some(sentry::init(client_options(dsn.clone()))),
+        Some(Ok((dsn, _))) => Some(sentry::init(client_options(dsn.clone(), &switch))),
         Some(Err(_)) | None => None,
     };
 
@@ -129,11 +164,14 @@ pub fn init() -> Telemetry {
         .init();
 
     match dsn {
-        Some(Ok((_, source))) => tracing::info!(dsn = %source, "sending telemetry to Sentry"),
+        Some(Ok((_, source))) if sending => {
+            tracing::info!(dsn = %source, "sending telemetry to Sentry");
+        }
+        Some(Ok(_)) => tracing::info!("telemetry is off in the settings"),
         Some(Err(error)) => tracing::warn!("telemetry is off: {error:#}"),
         None => tracing::debug!("telemetry is off: no Sentry DSN"),
     }
-    Telemetry { client }
+    Telemetry { client, switch }
 }
 
 /// Formats `path` with the user's home directory replaced by `~`, so log lines
@@ -262,13 +300,15 @@ fn resolve_dsn(
 
 /// The environment defaults to `development` in debug builds, `nightly` in nightly
 /// builds and `production` in other release builds; `SENTRY_ENVIRONMENT` overrides it.
-fn client_options(dsn: Dsn) -> ClientOptions {
+fn client_options(dsn: Dsn, switch: &TelemetrySwitch) -> ClientOptions {
+    let sending = switch.sending.load(Ordering::Relaxed);
     let mut options = ClientOptions::new()
         .release(format!("hermit@{}", crate::VERSION))
         .server_name(SERVICE_NAME)
         .send_default_pii(false)
-        // One session per run, for crash-free rates per release.
-        .auto_session_tracking(true)
+        // One session per run, for crash-free rates per release. A run that starts
+        // with sending off has none, rather than one the server sees only part of.
+        .auto_session_tracking(sending)
         .session_mode(SessionMode::Application)
         .traces_sample_rate(traces_sample_rate())
         .shutdown_timeout(SHUTDOWN_TIMEOUT)
@@ -277,10 +317,49 @@ fn client_options(dsn: Dsn) -> ClientOptions {
             move |event| Some(scrub_event(event, home.as_deref()))
         });
     options.dsn = Some(dsn);
+    options.transport = Some(Arc::new(GatedTransportFactory {
+        sending: switch.sending.clone(),
+    }));
     if std::env::var_os("SENTRY_ENVIRONMENT").is_none() && is_nightly(crate::VERSION) {
         options.environment = Some("nightly".into());
     }
     options
+}
+
+/// Sentry's own transport, behind the [`TelemetrySwitch`]. Everything the client
+/// sends goes through its transport, so this is the one place to stop it.
+struct GatedTransportFactory {
+    sending: Arc<AtomicBool>,
+}
+
+impl TransportFactory for GatedTransportFactory {
+    fn create_transport_with_options(&self, options: TransportOptions) -> Arc<dyn Transport> {
+        Arc::new(GatedTransport {
+            inner: DefaultTransportFactory.create_transport_with_options(options),
+            sending: self.sending.clone(),
+        })
+    }
+}
+
+struct GatedTransport {
+    inner: Arc<dyn Transport>,
+    sending: Arc<AtomicBool>,
+}
+
+impl Transport for GatedTransport {
+    fn send_envelope(&self, envelope: Envelope) {
+        if self.sending.load(Ordering::Relaxed) {
+            self.inner.send_envelope(envelope);
+        }
+    }
+
+    fn flush(&self, timeout: Duration) -> bool {
+        self.inner.flush(timeout)
+    }
+
+    fn shutdown(&self, timeout: Duration) -> bool {
+        self.inner.shutdown(timeout)
+    }
 }
 
 /// Whether the version is a nightly's, like `1.2.4-nightly29853462`.
@@ -311,7 +390,43 @@ fn scrub_event(mut event: Event<'static>, home: Option<&Path>) -> Event<'static>
 
 #[cfg(test)]
 mod tests {
-    use super::{DsnSource, is_nightly, resolve_dsn};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use sentry::{Envelope, Transport};
+
+    use super::{DsnSource, GatedTransport, TelemetrySwitch, is_nightly, resolve_dsn};
+
+    #[derive(Default)]
+    struct CountingTransport {
+        sent: AtomicUsize,
+    }
+
+    impl Transport for CountingTransport {
+        fn send_envelope(&self, _: Envelope) {
+            self.sent.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn the_switch_stops_and_resumes_sending() {
+        let inner = Arc::new(CountingTransport::default());
+        let switch = TelemetrySwitch {
+            sending: Arc::new(AtomicBool::new(true)),
+        };
+        let transport = GatedTransport {
+            inner: inner.clone(),
+            sending: switch.sending.clone(),
+        };
+
+        transport.send_envelope(Envelope::new());
+        switch.set(false);
+        transport.send_envelope(Envelope::new());
+        switch.set(true);
+        transport.send_envelope(Envelope::new());
+
+        assert_eq!(inner.sent.load(Ordering::Relaxed), 2);
+    }
 
     #[test]
     fn tells_nightlies_from_releases() {

@@ -651,6 +651,7 @@ mod tests {
             crate::theme::init(cx);
             cx.set_global(catalog);
             super::init(cx);
+            crate::preferences::init(Default::default(), None, cx);
             crate::settings::init(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(

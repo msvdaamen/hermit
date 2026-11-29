@@ -9,6 +9,7 @@ mod hotkey;
 mod icon;
 mod icon_set;
 mod launcher;
+mod preferences;
 mod search;
 mod settings;
 mod single_instance;
@@ -44,10 +45,33 @@ struct TrayRegistration {
 
 impl Global for TrayRegistration {}
 
+/// Applies the telemetry preference while Hermit runs.
+struct TelemetryPreference {
+    _subscription: Subscription,
+}
+
+impl Global for TelemetryPreference {}
+
 fn main() {
     let dotenv = cfg!(debug_assertions).then(dotenvy::dotenv);
 
-    let telemetry = telemetry::init();
+    // Read before telemetry starts, which needs them; problems are logged once
+    // logging is set up.
+    let preferences_file = preferences::file();
+    let loaded = preferences_file.as_deref().map(preferences::load);
+    let preferences = match &loaded {
+        Some(Ok(preferences)) => preferences.clone(),
+        Some(Err(_)) | None => preferences::Preferences::default(),
+    };
+
+    let telemetry = telemetry::init(preferences.telemetry());
+    let telemetry_switch = telemetry.switch();
+
+    match loaded {
+        Some(Ok(_)) => {}
+        Some(Err(error)) => tracing::warn!("using the default settings: {error:#}"),
+        None => tracing::warn!("using the default settings: no configuration directory"),
+    }
 
     match dotenv {
         Some(Ok(path)) => {
@@ -108,6 +132,13 @@ fn main() {
 
             let _startup = tracing::info_span!("startup").entered();
             init(cx);
+            preferences::init(preferences, preferences_file, cx);
+            let subscription = preferences::observe(cx, move |cx| {
+                telemetry_switch.set(preferences::get(cx).telemetry());
+            });
+            cx.set_global(TelemetryPreference {
+                _subscription: subscription,
+            });
             theme::init(cx);
             search::init(cx);
             launcher::init(cx);
