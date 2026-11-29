@@ -35,6 +35,17 @@ pub struct Theme {
     /// while dragged.
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
+    /// The ring around a control that has keyboard focus.
+    pub focus_ring: Hsla,
+    /// Between a focus ring and the control it surrounds.
+    pub focus_ring_gap: Hsla,
+    /// A switch's track when off and when on. On is the light foreground, so
+    /// the state reads without an accent color.
+    pub switch_track: Hsla,
+    pub switch_track_checked: Hsla,
+    /// A switch's thumb when off and when on: dark on the light track.
+    pub switch_thumb: Hsla,
+    pub switch_thumb_checked: Hsla,
     /// Text that reports a failure, such as an app that would not open.
     pub danger_foreground: Hsla,
     /// The launcher window's corner radius. In pixels, not rems, because the
@@ -76,6 +87,12 @@ impl Default for Theme {
             item_hover: hsla(0., 0., 1., 0.05),
             scrollbar_thumb: hsla(0., 0., 1., 0.22),
             scrollbar_thumb_hover: hsla(0., 0., 1., 0.4),
+            focus_ring: hsla(0., 0., 1., 0.6),
+            focus_ring_gap: hsla(0., 0., 0.06, 1.),
+            switch_track: hsla(0., 0., 1., 0.16),
+            switch_track_checked: hsla(0., 0., 0.98, 1.),
+            switch_thumb: hsla(0., 0., 0.98, 1.),
+            switch_thumb_checked: hsla(0., 0., 0.08, 1.),
             danger_foreground: hsla(0., 0.85, 0.72, 1.),
             window_radius: px(16.),
             item_radius: rems(0.5),
@@ -99,6 +116,26 @@ impl Theme {
                 .inset(),
             BoxShadow::new(px(0.), px(1.), self.edge_highlight).inset(),
             BoxShadow::new(px(0.), px(-1.), self.edge_shade).inset(),
+        ]
+    }
+
+    /// The keyboard focus ring of a row-like element, such as a sidebar item,
+    /// drawn just inside its bounds so neither the layout nor a clipping
+    /// parent cuts it.
+    pub fn focus_ring_inside(&self) -> Vec<BoxShadow> {
+        vec![
+            BoxShadow::new(px(0.), px(0.), self.focus_ring)
+                .spread_radius(px(2.))
+                .inset(),
+        ]
+    }
+
+    /// The keyboard focus ring of a small control, such as a switch, drawn
+    /// around it with a dark gap, so it stays apart from a light control.
+    pub fn focus_ring_around(&self) -> Vec<BoxShadow> {
+        vec![
+            BoxShadow::new(px(0.), px(0.), self.focus_ring).spread_radius(px(3.)),
+            BoxShadow::new(px(0.), px(0.), self.focus_ring_gap).spread_radius(px(1.)),
         ]
     }
 }
