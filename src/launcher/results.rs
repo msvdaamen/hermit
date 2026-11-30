@@ -42,11 +42,13 @@ pub struct Results {
 
 impl Results {
     /// Rebuilds the rows for `query`. A blank query lists every item in a
-    /// section per kind; otherwise the matches are listed best first.
+    /// section per kind; otherwise the matches are listed best first, helped
+    /// by each item's `usage`: see [`Usage::score`](crate::search::usage::Usage::score).
     pub fn update(
         &mut self,
         query: &str,
         items: &[Arc<SearchItem>],
+        usage: impl Fn(&ItemId) -> f64,
         ranker: &mut Ranker,
         selection: Selection,
     ) {
@@ -60,6 +62,7 @@ impl Results {
         let ranked = ranker.rank(query, items, |item| MatchText {
             title: item.title(),
             all: item.match_text(),
+            usage: usage(item.id()),
         });
         self.is_mixed = !query.trim().is_empty();
         self.rows.clear();
@@ -193,7 +196,7 @@ mod tests {
 
     fn results(query: &str, items: &[Arc<SearchItem>]) -> Results {
         let mut results = Results::default();
-        results.update(query, items, &mut Ranker::new(), Selection::First);
+        results.update(query, items, |_| 0., &mut Ranker::new(), Selection::First);
         results
     }
 
@@ -240,11 +243,23 @@ mod tests {
         let mut results = results("", &items(&["A", "B", "C"]));
         results.select_by(2);
         // "C" moves up when "A" is uninstalled.
-        results.update("", &items(&["B", "C"]), &mut Ranker::new(), Selection::Keep);
+        results.update(
+            "",
+            &items(&["B", "C"]),
+            |_| 0.,
+            &mut Ranker::new(),
+            Selection::Keep,
+        );
         assert_eq!(selected(&results).as_deref(), Some("C"));
 
         // Once it is gone too, the first item is selected.
-        results.update("", &items(&["B"]), &mut Ranker::new(), Selection::Keep);
+        results.update(
+            "",
+            &items(&["B"]),
+            |_| 0.,
+            &mut Ranker::new(),
+            Selection::Keep,
+        );
         assert_eq!(selected(&results).as_deref(), Some("B"));
     }
 
@@ -255,6 +270,7 @@ mod tests {
         results.update(
             "",
             &items(&["Files", "Hermit Settings"]),
+            |_| 0.,
             &mut Ranker::new(),
             Selection::Keep,
         );
@@ -268,6 +284,7 @@ mod tests {
         results.update(
             "al",
             &items(&["Alpha", "Beta", "Alphabet"]),
+            |_| 0.,
             &mut Ranker::new(),
             Selection::First,
         );

@@ -1,4 +1,5 @@
-//! Orders items by how well they match what the user typed.
+//! Orders items by how well they match what the user typed, and how often
+//! and recently the user opened them.
 
 use std::cmp::Reverse;
 
@@ -11,6 +12,30 @@ pub struct MatchText<'a> {
     pub title: &'a str,
     /// The title and every other word the item is found by.
     pub all: &'a str,
+    /// How often and recently the user opened the item: see
+    /// [`Usage::score`](super::usage::Usage::score).
+    pub usage: f64,
+}
+
+/// The most that usage adds to a match's score: about a character and a
+/// half of a close match. Enough to decide between matches of about the same
+/// quality, such as Files and Firefox for "f", or Visual Studio Code and
+/// Codecs for "code"; not enough to lift letters spread across a title, such
+/// as "term" in "The Equalizer Room", above a close match like "Terminal".
+/// Each letter typed widens that gap, so a few more always find the item.
+const MAX_USAGE_BONUS: f64 = 24.;
+
+/// The usage that earns half of [`MAX_USAGE_BONUS`]: one recent open, enough
+/// to lift an app's later word above another app's prefix. More opens earn
+/// less and less, so a habit settles rather than growing without end.
+const HALF_BONUS_USAGE: f64 = 1.;
+
+/// What `usage` adds to a match's score.
+fn usage_bonus(usage: f64) -> u32 {
+    if usage.is_nan() || usage <= 0. {
+        return 0;
+    }
+    (MAX_USAGE_BONUS * (1. - HALF_BONUS_USAGE / (usage + HALF_BONUS_USAGE))).round() as u32
 }
 
 /// Where an item matched. Declared best first, so it sorts before the score.
@@ -42,9 +67,9 @@ impl Ranker {
     ///
     /// Each word of the query must match, in any order. Every match in the
     /// title ranks above every match that needs the other words, however
-    /// loose; within each group the higher score wins, then the shorter
-    /// title, then the items' own order. A blank query matches every item, in
-    /// their own order.
+    /// loose; within each group the higher score wins, with a bonus for
+    /// usage, then the shorter title, then the items' own order. A blank
+    /// query matches every item, in their own order.
     pub fn rank<'a, T>(
         &mut self,
         query: &str,
@@ -72,6 +97,7 @@ impl Ranker {
                     Some(score) => (Field::Title, score),
                     None => (Field::Other, self.score(&pattern, text.all)?),
                 };
+                let score = score + usage_bonus(text.usage);
                 Some((field, Reverse(score), text.title.chars().count(), ix))
             })
             .collect();
@@ -103,19 +129,33 @@ mod tests {
     ];
 
     fn rank(query: &str) -> Vec<&'static str> {
-        let texts: Vec<String> = APPS
+        rank_used(query, APPS, &[])
+    }
+
+    /// Ranks `apps` for `query`, with the usage of those named in `usage`.
+    fn rank_used(
+        query: &str,
+        apps: &[(&'static str, &str)],
+        usage: &[(&str, f64)],
+    ) -> Vec<&'static str> {
+        let items: Vec<(&str, String, f64)> = apps
             .iter()
-            .map(|(title, terms)| format!("{title} {terms}"))
-            .collect();
-        let items: Vec<(&str, &str)> = APPS
-            .iter()
-            .zip(&texts)
-            .map(|((title, _), all)| (*title, all.as_str()))
+            .map(|(title, terms)| {
+                let usage = usage
+                    .iter()
+                    .find(|(used, _)| used == title)
+                    .map_or(0., |(_, usage)| *usage);
+                (*title, format!("{title} {terms}"), usage)
+            })
             .collect();
         Ranker::new()
-            .rank(query, &items, |(title, all)| MatchText { title, all })
+            .rank(query, &items, |(title, all, usage)| MatchText {
+                title,
+                all,
+                usage: *usage,
+            })
             .into_iter()
-            .map(|ix| APPS[ix].0)
+            .map(|ix| apps[ix].0)
             .collect()
     }
 
@@ -171,12 +211,65 @@ mod tests {
                 "Cabaret Folio Inkwell Lasso Opera Diner",
             ),
         ];
-        let ranked = Ranker::new().rank("browser", &items, |(title, all)| MatchText { title, all });
+        let ranked = Ranker::new().rank("browser", &items, |(title, all)| MatchText {
+            title,
+            all,
+            usage: 0.,
+        });
         assert_eq!(ranked, [1, 0]);
     }
 
     #[test]
     fn leaves_out_items_that_do_not_match() {
         assert!(rank("zzz").is_empty());
+    }
+
+    #[test]
+    fn one_open_decides_between_equal_matches() {
+        assert_eq!(rank("f")[..2], ["Files", "Firefox"]);
+        assert_eq!(
+            rank_used("f", APPS, &[("Firefox", 1.)])[..2],
+            ["Firefox", "Files"]
+        );
+    }
+
+    #[test]
+    fn one_open_lifts_a_later_word_above_a_prefix() {
+        let apps = &[("Codecs", ""), ("Visual Studio Code", "")];
+        assert_eq!(
+            rank_used("code", apps, &[]),
+            ["Codecs", "Visual Studio Code"]
+        );
+        assert_eq!(
+            rank_used("code", apps, &[("Visual Studio Code", 1.)]),
+            ["Visual Studio Code", "Codecs"]
+        );
+    }
+
+    #[test]
+    fn usage_does_not_lift_a_scattered_match_above_a_close_one() {
+        let apps = &[("The Equalizer Room", ""), ("Terminal", "")];
+        assert_eq!(
+            rank_used("term", apps, &[("The Equalizer Room", 1000.)]),
+            ["Terminal", "The Equalizer Room"]
+        );
+    }
+
+    #[test]
+    fn usage_does_not_lift_an_other_words_match_above_a_title_match() {
+        assert_eq!(
+            rank_used("terminal", APPS, &[("Alacritty", 1000.)]),
+            ["Terminal", "Alacritty"]
+        );
+    }
+
+    #[test]
+    fn the_bonus_grows_with_usage_up_to_its_maximum() {
+        assert_eq!(usage_bonus(0.), 0);
+        assert_eq!(usage_bonus(-1.), 0);
+        assert_eq!(usage_bonus(f64::NAN), 0);
+        assert_eq!(usage_bonus(HALF_BONUS_USAGE), 12);
+        assert!(usage_bonus(20.) > usage_bonus(5.));
+        assert_eq!(usage_bonus(f64::INFINITY), MAX_USAGE_BONUS as u32);
     }
 }

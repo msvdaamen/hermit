@@ -4,7 +4,7 @@
 mod results;
 
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::base::{
@@ -301,8 +301,15 @@ impl LauncherView {
     fn update_results(&mut self, selection: Selection, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
         let items = cx.global::<Catalog>().items();
-        self.results
-            .update(&query, &items, &mut self.ranker, selection);
+        let usage = search::usage::get(cx);
+        let now = SystemTime::now();
+        self.results.update(
+            &query,
+            &items,
+            |id| usage.score(id, now),
+            &mut self.ranker,
+            selection,
+        );
         self.row_sizes = None;
         match selection {
             Selection::First => self.scroll.scroll_to_item(0, ScrollStrategy::Top),
@@ -395,6 +402,7 @@ impl LauncherView {
         match item.action().perform(cx) {
             Ok(()) => {
                 metrics::count("hermit.launcher.item_opens", &[("item.kind", kind)]);
+                search::usage::record(item.id(), cx);
                 self.close_reason = Some(CloseReason::Opened);
                 window.remove_window();
             }
@@ -599,6 +607,7 @@ impl Render for LauncherView {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::SystemTime;
 
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
     use gpui_kit::{
@@ -609,7 +618,7 @@ mod tests {
     use super::LauncherView;
     use crate::apps::Launch;
     use crate::commands::Command;
-    use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem};
+    use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
 
     fn app(title: &str) -> Arc<SearchItem> {
         Arc::new(SearchItem::new(
@@ -653,7 +662,15 @@ mod tests {
             cx.set_global(catalog);
             super::init(cx);
             crate::preferences::init(Default::default(), None, cx);
+            crate::search::usage::init(None, cx);
             crate::settings::init(cx);
+        });
+        reopen_launcher(cx)
+    }
+
+    /// Opens another launcher, keeping what the last one changed.
+    fn reopen_launcher(cx: &mut TestAppContext) -> AnyWindowHandle {
+        cx.update(|cx| {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     Default::default(),
@@ -780,6 +797,11 @@ mod tests {
             assert_eq!(selected(window).as_deref(), Some("Firefox"));
         })
         .unwrap();
+        // Nor does it count as opened.
+        cx.update(|cx| {
+            let firefox = ItemId::new(ItemKind::Application, "Firefox");
+            assert_eq!(usage::get(cx).score(&firefox, SystemTime::now()), 0.);
+        });
     }
 
     #[gpui_kit::test]
@@ -801,5 +823,25 @@ mod tests {
         let windows = cx.update(|cx| cx.windows());
         assert_eq!(windows.len(), 1);
         assert_ne!(windows[0], handle);
+    }
+
+    #[gpui_kit::test]
+    fn an_item_opened_before_ranks_above_an_equal_match(cx: &mut TestAppContext) {
+        let catalog = Catalog::with_items(vec![
+            app("Settings"),
+            Arc::new(SearchItem::from_command(Command::OpenSettings)),
+        ]);
+        let handle = open_launcher_with(cx, catalog);
+        act(cx, handle, |window, cx| window.input("settings", cx)).unwrap();
+        act(cx, handle, |window, cx| window.press("down", cx)).unwrap();
+        assert!(act(cx, handle, |window, cx| window.press("enter", cx)).is_err());
+
+        let handle = reopen_launcher(cx);
+        act(cx, handle, |window, cx| window.input("settings", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Hermit Settings", "Settings"]);
+            assert_eq!(selected(window).as_deref(), Some("Hermit Settings"));
+        })
+        .unwrap();
     }
 }

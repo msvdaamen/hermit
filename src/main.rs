@@ -13,6 +13,7 @@ mod preferences;
 mod search;
 mod settings;
 mod single_instance;
+mod storage;
 mod telemetry;
 mod termination;
 mod theme;
