@@ -4,7 +4,7 @@ A fast, keyboard-driven launcher for **Linux (Wayland), macOS and Windows**, ins
 
 Raycast is a great productivity tool, but it doesn't run on Linux. Hermit aims to bring the same experience to every platform: press a hotkey, type a few characters, and get things done without reaching for the mouse.
 
-> **Status:** early development. Hermit runs in the background with a tray icon, and a global hotkey toggles the launcher: a translucent, blurred window that fuzzy-searches your installed applications and opens the one you pick. Everything else listed under [Goals](#goals) is planned, not yet built.
+> **Status:** early development. Hermit runs in the background with a tray icon, and a global hotkey toggles the launcher: a translucent, blurred window that fuzzy-searches your installed applications and opens the one you pick. Results you open often and recently rank first. Everything else listed under [Goals](#goals) is planned, not yet built.
 
 ## Goals
 
@@ -84,7 +84,7 @@ Only one Hermit runs at a time: starting it again while it is running just exits
 
 ### Telemetry
 
-Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.apps.discover.duration`). What you type into the launcher is never sent. Traces and metrics record only the kind of result opened and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
+Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
 
 About the machine, Hermit sends the app version, OS and version, and CPU architecture; it does not send the host name or IP address. File paths in log lines and crash reports show the home directory as `~`, so user names are not sent.
 

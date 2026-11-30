@@ -143,9 +143,9 @@ sudo rm /usr/bin/hermit \
 
 **Windows:** open **Settings → Apps → Installed apps**, find Hermit and choose **Uninstall**. For the portable version, quit Hermit and delete its folder.
 
-Uninstalling leaves your settings behind. To remove them too, delete:
+Uninstalling leaves your settings, and the history of what you opened that Hermit ranks results by, behind. To remove them too, delete:
 
-- **Linux:** `~/.config/hermit`
+- **Linux:** `~/.config/hermit` and `~/.local/share/hermit`
 - **macOS:** `~/Library/Application Support/Hermit`
 - **Windows:** `%APPDATA%\Hermit`
 

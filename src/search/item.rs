@@ -2,6 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, ElementId, SharedString};
+use serde::{Deserialize, Serialize};
 
 use crate::apps::{self, Application};
 use crate::commands::Command;
@@ -51,8 +52,10 @@ impl ItemKind {
     }
 }
 
-/// Identifies an item across rescans, so a selection survives them.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// Identifies an item across rescans and restarts, so a selection survives
+/// them, and so does what the user [opened](super::usage).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct ItemId(SharedString);
 
 impl ItemId {
