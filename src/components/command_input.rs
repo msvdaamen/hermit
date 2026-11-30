@@ -9,8 +9,9 @@ use crate::theme::ActiveTheme;
 
 /// The search field at the top of the launcher.
 ///
-/// The owner keeps the query's `Entity<InputState>`, so it can read and react
-/// to the text; this element only presents it, with a leading search icon.
+/// The owner keeps the query's `Entity<InputState>`, made by
+/// [`CommandInput::new_state`], so it can read and react to the text; this
+/// element only presents it, with a leading search icon.
 #[derive(IntoElement)]
 pub struct CommandInput {
     state: Entity<InputState>,
@@ -22,10 +23,17 @@ impl CommandInput {
             state: state.clone(),
         }
     }
-}
 
-impl RenderOnce for CommandInput {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    /// The state of a search field, in Hermit's colors and named for
+    /// assistive technology.
+    ///
+    /// The colors are set here, once, and not while rendering: Hermit has one
+    /// theme. If themes become switchable, set them again when the theme changes.
+    pub fn new_state(
+        placeholder: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<InputState> {
         let theme = cx.theme();
         let style = InputEditorStyle {
             foreground: theme.foreground,
@@ -34,17 +42,20 @@ impl RenderOnce for CommandInput {
             caret: theme.foreground,
             ..InputEditorStyle::default()
         };
-        let muted_foreground = theme.muted_foreground;
-
-        // Applied every render, so the field follows the current theme. Neither
-        // setter notifies, so this cannot cause another render.
-        self.state.update(cx, |state, _| {
+        cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder(placeholder);
             state.set_editor_style(style);
             state.set_accessibility(
                 InputAccessibility::new(Some(Role::TextInput)).with_label(Some("Search".into())),
             );
-        });
+            state
+        })
+    }
+}
 
+impl RenderOnce for CommandInput {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let muted_foreground = cx.theme().muted_foreground;
         h_flex()
             .w_full()
             .gap_2p5()

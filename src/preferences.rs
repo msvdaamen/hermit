@@ -40,6 +40,12 @@ impl Preferences {
     pub fn set_telemetry(&mut self, telemetry: bool) {
         self.telemetry = telemetry;
     }
+
+    /// What to use when the file is there but cannot be read: the defaults,
+    /// with telemetry off, because the file may be where the user turned it off.
+    pub fn unreadable() -> Self {
+        Self { telemetry: false }
+    }
 }
 
 /// The preferences as a GPUI global, with the file they are saved to.
@@ -185,5 +191,10 @@ mod tests {
         std::fs::create_dir_all(file.0.parent().unwrap()).unwrap();
         std::fs::write(&file.0, "telemetry = false").unwrap();
         assert!(load(&file.0).is_err());
+    }
+
+    #[test]
+    fn an_unreadable_file_turns_telemetry_off() {
+        assert!(!Preferences::unreadable().telemetry());
     }
 }

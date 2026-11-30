@@ -14,7 +14,7 @@ use anyhow::Context as _;
 use super::Application;
 use crate::telemetry::private_path;
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {
     shortcut: PathBuf,
 }

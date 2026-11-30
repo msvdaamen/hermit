@@ -48,7 +48,7 @@ Download the installer for your platform from the [latest release](https://githu
 
 Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it.
 
-- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it, and you can change it later in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit). The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup, with Hermit's icon in `~/.local/share/icons/hicolor/scalable/apps/` for the desktop to show on Hermit's windows (and removes both again once a package's entry is installed, so it never hides Hermit from the app menu).
+- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it, and you can change it later in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit). The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup, with Hermit's icon in `~/.local/share/icons/hicolor/scalable/apps/` for the desktop to show on Hermit's windows (and removes both again once a package's entry is installed, so it never hides Hermit from the app menu). A binding lasts only as long as the portal runs, so when the portal restarts Hermit binds the shortcut again.
 - **macOS:** `Option+Space`.
 - **Windows:** `Alt+Space`. This replaces Windows' own Alt+Space window menu, as PowerToys Run does.
 
@@ -66,11 +66,13 @@ Hermit finds applications the way each platform lists them:
 
 Hermit rescans every time the launcher opens, so apps you install or remove show up without a restart.
 
-Beside applications, the launcher lists Hermit's own commands. The first is **Hermit Settings** (found by typing "settings" or "preferences"), which opens Hermit's settings window. It has no settings yet. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
+On Linux, each app Hermit opens gets a systemd scope of its own (`app-hermit-<app id>-<pid>.scope`), as desktops give the apps they start, so stopping Hermit or running out of memory in one app does not take the others down. Where systemd does not manage the session, apps start as before.
+
+Beside applications, the launcher lists Hermit's own commands. The first is **Hermit Settings** (found by typing "settings" or "preferences"), which opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
 ### Tray icon
 
-While Hermit runs, its icon sits in the system tray (the notification area, next to apps like Steam). Left-click it to open the launcher; right-click it for **Open Hermit** and **Quit**. On Linux the tray needs a StatusNotifierItem host: KDE Plasma has one built in, while GNOME needs the AppIndicator extension.
+While Hermit runs, its icon sits in the system tray (the notification area, next to apps like Steam). Left-click it to open the launcher; right-click it for **Open Hermit**, **Settings…** and **Quit**. On Linux the tray needs a StatusNotifierItem host: KDE Plasma has one built in, while GNOME needs the AppIndicator extension.
 
 The icon's source is `assets/icon.svg`. After editing it, re-render the PNG the app embeds and the installers' icons:
 
@@ -98,7 +100,7 @@ Hermit sends to the first DSN it finds:
    HERMIT_SENTRY_DSN=https://<key>@<org>.ingest.<region>.sentry.io/<project> cargo build --release
    ```
 
-Without either, nothing is sent. Find the DSN in Sentry under **Settings → Projects → hermit → Client Keys (DSN)**. A DSN can only send events, but anyone with a copy of Hermit can read it out of the binary and send junk to the project. Sentry's per-key rate limits (on the same page) cap the damage; if it gets abused, revoke the key and build with a new one.
+Without either, nothing is sent. Nor is anything sent while **Send telemetry** is off in Hermit's settings, or when the settings file is there but cannot be read: it may be where you turned telemetry off. Find the DSN in Sentry under **Settings → Projects → hermit → Client Keys (DSN)**. A DSN can only send events, but anyone with a copy of Hermit can read it out of the binary and send junk to the project. Sentry's per-key rate limits (on the same page) cap the damage; if it gets abused, revoke the key and build with a new one.
 
 Events are tagged with environment `development` in debug builds and `production` in release builds (`SENTRY_ENVIRONMENT` overrides it), and with release `hermit@<version>`. Spans and logs from Hermit's own code are sent at `debug` and above in debug builds, `info` and above in release builds; `error!` events also open Sentry issues. Debug builds send every trace, release builds a random 10% (sampled per trace, so a trace arrives whole or not at all). Errors, crashes, logs and metrics are always sent in full.
 
@@ -142,6 +144,9 @@ The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Act
 src/
   main.rs        # Application entry point
   launcher/      # The launcher window, toggled by the hotkey, and its result list
+  settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
+  preferences.rs # What the user chose in settings, kept in a JSON file
+  commands.rs    # Hermit's own commands, listed in the launcher beside applications
   search/        # What the launcher searches: the catalog of items and fuzzy ranking
   apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
   components/    # The launcher's search field and result rows, and icons drawn at their exact size

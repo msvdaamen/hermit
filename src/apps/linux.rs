@@ -1,6 +1,8 @@
 //! Applications from `.desktop` entries, as the freedesktop Desktop Entry
 //! specification describes them.
 
+mod scope;
+
 use std::collections::HashSet;
 use std::env;
 use std::ffi::OsString;
@@ -42,8 +44,10 @@ const TERMINALS: &[(&str, &[&str])] = &[
     ("wezterm", &["start", "--"]),
 ];
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {
+    /// The desktop file id, which names the app's systemd scope.
+    app_id: String,
     /// The `Exec` command line, with its field codes removed.
     argv: Vec<String>,
     /// The `Path` key: the directory to run the app in.
@@ -112,7 +116,13 @@ pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
     let child = command
         .spawn()
         .with_context(|| format!("starting {}", private_path(Path::new(program))))?;
-    super::reap(child);
+    let (pid, app_id) = (child.id(), launch.app_id.clone());
+    super::reap(child, move || {
+        if let Err(error) = scope::isolate(pid, &app_id) {
+            // Expected where systemd does not manage the session.
+            tracing::debug!("{app_id} stays in Hermit's control group: {error:#}");
+        }
+    });
     Ok(())
 }
 
@@ -188,6 +198,7 @@ fn application(entry: &DesktopEntry, locales: &[String], icons: &IconTheme) -> O
         keywords,
         icon: entry.icon().and_then(|icon| icons.find(icon)),
         launch: super::Launch(Launch {
+            app_id: entry.appid.clone(),
             argv,
             working_dir: entry
                 .path()

@@ -61,7 +61,10 @@ fn main() {
     let loaded = preferences_file.as_deref().map(preferences::load);
     let preferences = match &loaded {
         Some(Ok(preferences)) => preferences.clone(),
-        Some(Err(_)) | None => preferences::Preferences::default(),
+        // The file may be where the user turned telemetry off, so nothing is
+        // sent until it can be read again or the user turns it back on.
+        Some(Err(_)) => preferences::Preferences::unreadable(),
+        None => preferences::Preferences::default(),
     };
 
     let telemetry = telemetry::init(preferences.telemetry());
@@ -69,7 +72,9 @@ fn main() {
 
     match loaded {
         Some(Ok(_)) => {}
-        Some(Err(error)) => tracing::warn!("using the default settings: {error:#}"),
+        Some(Err(error)) => {
+            tracing::warn!("using the default settings, with telemetry off: {error:#}");
+        }
         None => tracing::warn!("using the default settings: no configuration directory"),
     }
 
@@ -146,6 +151,12 @@ fn main() {
 
             match tray::spawn(cx, |action, cx| match action {
                 tray::TrayAction::Open => launcher::show(launcher::Trigger::Tray, cx),
+                tray::TrayAction::Settings => {
+                    // Deferred until an open launcher has closed: its overlay
+                    // holds exclusive keyboard focus, which the new window needs.
+                    launcher::close(cx);
+                    cx.defer(settings::show);
+                }
                 tray::TrayAction::Quit => cx.quit(),
             }) {
                 Ok(icon) => cx.set_global(TrayRegistration { _icon: icon }),

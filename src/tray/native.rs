@@ -18,9 +18,11 @@ pub(super) fn spawn(
     on_action: impl Fn(TrayAction, &mut App) + 'static,
 ) -> anyhow::Result<Task<()>> {
     let open = MenuItem::new("Open Hermit", true, None);
+    let settings = MenuItem::new("Settings…", true, None);
     let quit = MenuItem::new("Quit Hermit", true, None);
     let menu = Menu::new();
     menu.append(&open)?;
+    menu.append(&settings)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&quit)?;
 
@@ -36,12 +38,15 @@ pub(super) fn spawn(
 
     // Both handlers run on the crate's event thread; forward to the main thread.
     let (sender, mut actions) = unbounded();
-    let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
+    let (open_id, settings_id, quit_id) =
+        (open.id().clone(), settings.id().clone(), quit.id().clone());
     #[cfg(target_os = "windows")]
     let click_sender = sender.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         let action = if event.id == open_id {
             TrayAction::Open
+        } else if event.id == settings_id {
+            TrayAction::Settings
         } else if event.id == quit_id {
             TrayAction::Quit
         } else {
@@ -67,7 +72,7 @@ pub(super) fn spawn(
     Ok(cx.spawn(async move |cx| {
         // The icon (and its menu) disappear when dropped, so the task owns them.
         let _tray_icon = tray_icon;
-        let _menu_items = (open, quit);
+        let _menu_items = (open, settings, quit);
         while let Some(action) = actions.next().await {
             cx.update(|cx| on_action(action, cx));
         }
