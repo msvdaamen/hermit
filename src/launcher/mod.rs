@@ -1,5 +1,7 @@
 //! The launcher window: opened and closed by the global hotkey, it searches
-//! the [`Catalog`] as the user types and opens the selected result.
+//! the [`Catalog`] as the user types and opens the selected result. Above
+//! the results, the [calculator](crate::calculator) answers what it can;
+//! choosing its answer copies it.
 
 mod results;
 
@@ -14,7 +16,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use self::results::{Results, Row, Selection};
-use crate::components::{CommandInput, ResultRow, ResultSectionHeader};
+use crate::calculator::{self, Answer, ExchangeRates};
+use crate::components::{AnswerRow, CommandInput, ResultRow, ResultSectionHeader};
 use crate::search::{self, Catalog, ItemId, Ranker};
 use crate::telemetry::metrics;
 use crate::theme::ActiveTheme;
@@ -28,7 +31,7 @@ actions!(
         SelectPrevious,
         SelectNextPage,
         SelectPreviousPage,
-        /// Opens the selected result.
+        /// Opens the selected result, or copies the calculator's answer.
         Confirm,
     ]
 );
@@ -38,6 +41,7 @@ const CONTEXT: &str = "Launcher";
 /// Row heights in the result list, in rems so they follow the text size.
 const HEADER_HEIGHT: f32 = 2.;
 const ITEM_HEIGHT: f32 = 2.5;
+const ANSWER_HEIGHT: f32 = 4.5;
 
 /// What asked for the launcher. Recorded on its spans and metrics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +71,8 @@ enum CloseReason {
     FocusLost,
     /// A result was opened.
     Opened,
+    /// The calculator's answer was copied.
+    Copied,
     /// Closed from outside: the hotkey toggled it, or Hermit quit.
     Toggled,
 }
@@ -77,6 +83,7 @@ impl CloseReason {
             Self::Escape => "escape",
             Self::FocusLost => "focus_lost",
             Self::Opened => "opened",
+            Self::Copied => "copied",
             Self::Toggled => "toggled",
         }
     }
@@ -249,7 +256,7 @@ struct LauncherView {
     /// Set once the window has gained focus, so the deactivation that can precede
     /// the first activation does not close the window immediately.
     was_active: bool,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl LauncherView {
@@ -280,6 +287,10 @@ impl LauncherView {
         let catalog_changed = cx.observe_global::<Catalog>(|this, cx| {
             this.update_results(Selection::Keep, cx);
         });
+        // Exchange rates arrived: a query that converts money has its answer.
+        let rates_changed = cx.observe_global::<ExchangeRates>(|this, cx| {
+            this.update_results(Selection::Keep, cx);
+        });
 
         let mut this = Self {
             query,
@@ -291,20 +302,22 @@ impl LauncherView {
             opened_at: Instant::now(),
             close_reason: None,
             was_active: false,
-            _subscriptions: [activation, query_changed, catalog_changed],
+            _subscriptions: [activation, query_changed, catalog_changed, rates_changed],
         };
         this.update_results(Selection::First, cx);
         this
     }
 
-    /// Ranks the catalog against the current query.
+    /// Answers the current query and ranks the catalog against it.
     fn update_results(&mut self, selection: Selection, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
+        let answer = calculator::answer(&query, cx);
         let items = cx.global::<Catalog>().items();
         let usage = search::usage::get(cx);
         let now = SystemTime::now();
         self.results.update(
             &query,
+            answer,
             &items,
             |id| usage.score(id, now),
             &mut self.ranker,
@@ -383,9 +396,29 @@ impl LauncherView {
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.results.selected_item().map(|item| item.id().clone()) {
-            self.open(&id, window, cx);
+        match self.results.selected_row() {
+            Some(Row::Answer(answer)) => {
+                let answer = answer.clone();
+                self.copy(&answer, window, cx);
+            }
+            Some(Row::Item(item)) => {
+                let id = item.id().clone();
+                self.open(&id, window, cx);
+            }
+            Some(Row::Header(_)) | None => {}
         }
+    }
+
+    /// Copies the calculator's answer and closes the launcher, so it can be
+    /// pasted where the user was.
+    fn copy(&mut self, answer: &Answer, window: &mut Window, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(answer.value().to_string()));
+        metrics::count(
+            "hermit.launcher.answer_copies",
+            &[("answer.kind", answer.kind().as_str())],
+        );
+        self.close_reason = Some(CloseReason::Copied);
+        window.remove_window();
     }
 
     /// Opens a listed item and closes the launcher, or says why it failed.
@@ -432,6 +465,7 @@ impl LauncherView {
                 .iter()
                 .map(|row| match row {
                     Row::Header(_) => size(px(0.), height(HEADER_HEIGHT)),
+                    Row::Answer(_) => size(px(0.), height(ANSWER_HEIGHT)),
                     Row::Item(_) => size(px(0.), height(ITEM_HEIGHT)),
                 })
                 .collect(),
@@ -441,7 +475,7 @@ impl LauncherView {
     }
 
     fn render_results(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if !self.results.has_items() {
+        if self.results.is_empty() {
             return self.render_empty_state(cx);
         }
 
@@ -509,6 +543,15 @@ impl LauncherView {
     fn render_row(&self, row_ix: usize, cx: &mut Context<Self>) -> AnyElement {
         match &self.results.rows()[row_ix] {
             Row::Header(title) => ResultSectionHeader::new(*title).into_any_element(),
+            Row::Answer(answer) => {
+                let copied = answer.clone();
+                AnswerRow::new(answer.clone())
+                    .selected(self.results.selected_row_ix() == Some(row_ix))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.copy(&copied, window, cx)),
+                    )
+                    .into_any_element()
+            }
             Row::Item(item) => {
                 let id = item.id().clone();
                 ResultRow::new(item.clone())
@@ -617,6 +660,7 @@ mod tests {
 
     use super::LauncherView;
     use crate::apps::Launch;
+    use crate::calculator::Rates;
     use crate::commands::Command;
     use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
 
@@ -663,9 +707,15 @@ mod tests {
             super::init(cx);
             crate::preferences::init(Default::default(), None, cx);
             crate::search::usage::init(None, cx);
+            crate::calculator::init_with(None, Some(fetch_rates), cx);
             crate::settings::init(cx);
         });
         reopen_launcher(cx)
+    }
+
+    /// Stands in for the bank: one euro buys 1.05 dollars.
+    fn fetch_rates() -> anyhow::Result<Rates> {
+        Ok(Rates::new("2026-11-27", &[("USD", 1.05)]))
     }
 
     /// Opens another launcher, keeping what the last one changed.
@@ -841,6 +891,68 @@ mod tests {
         cx.update_window(handle, |_, window, _| {
             assert_eq!(rows(window), ["Hermit Settings", "Settings"]);
             assert_eq!(selected(window).as_deref(), Some("Hermit Settings"));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn enter_copies_the_calculators_answer(cx: &mut TestAppContext) {
+        let handle = open_launcher(cx, &["Files", "Firefox"]);
+        act(cx, handle, |window, cx| window.input("12*7%", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["0.84"]);
+            assert_eq!(selected(window).as_deref(), Some("0.84"));
+        })
+        .unwrap();
+
+        // The launcher closes, with the answer ready to paste.
+        assert!(act(cx, handle, |window, cx| window.press("enter", cx)).is_err());
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("0.84"));
+    }
+
+    #[gpui_kit::test]
+    fn the_answer_sits_above_matching_items(cx: &mut TestAppContext) {
+        let handle = open_launcher(cx, &["Files", "Tomorrow Planner"]);
+        act(cx, handle, |window, cx| window.input("tomorrow", cx)).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            let rows = rows(window);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[1], "Tomorrow Planner");
+            assert_eq!(selected(window), Some(rows[0].clone()));
+            window.press("down", cx);
+            assert_eq!(selected(window).as_deref(), Some("Tomorrow Planner"));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_word_or_a_number_alone_is_no_calculation(cx: &mut TestAppContext) {
+        let handle = open_launcher(cx, &["Files", "Firefox"]);
+        act(cx, handle, |window, cx| window.input("f", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Files", "Firefox"]);
+        })
+        .unwrap();
+        act(cx, handle, |window, cx| window.input("42", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert!(rows(window).is_empty());
+            assert_eq!(
+                window.find("empty-state").label(),
+                Some("No results for “f42”")
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn converting_money_fetches_exchange_rates_then_answers(cx: &mut TestAppContext) {
+        let handle = open_launcher(cx, &["Files"]);
+        // The first query that needs rates fetches them; the answer follows
+        // once they arrive.
+        act(cx, handle, |window, cx| window.input("100 usd in eur", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["95.24 EUR"]);
         })
         .unwrap();
     }
