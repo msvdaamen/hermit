@@ -1,17 +1,23 @@
-//! The launcher's list: the items that match the query, in sections, with
-//! one of them selected.
+//! The launcher's list: the calculator's answer and the items that match the
+//! query, in sections, with one of them selected.
 
 use std::sync::Arc;
 
+use crate::calculator::Answer;
 use crate::search::{ItemId, MatchText, Ranker, SearchItem};
 
 /// The header over ranked results, which mix every kind of item.
 const RESULTS_TITLE: &str = "Results";
 
+/// The header over the calculator's answer.
+const CALCULATOR_TITLE: &str = "Calculator";
+
 /// One line of the list.
 pub enum Row {
-    /// Titles the items below it.
+    /// Titles the rows below it.
     Header(&'static str),
+    /// The calculator's answer to the query, above the items.
+    Answer(Arc<Answer>),
     Item(Arc<SearchItem>),
 }
 
@@ -28,11 +34,12 @@ pub enum Selection {
 #[derive(Default)]
 pub struct Results {
     rows: Vec<Row>,
-    /// The indices of the item rows in `rows`, in order.
+    /// The indices of the rows that can be selected, the answer and the
+    /// items, in order.
     item_rows: Vec<usize>,
-    /// The index in `item_rows` of the selected item.
+    /// The index in `item_rows` of the selected row.
     selected: Option<usize>,
-    /// Whether the user picked the selected item, rather than it being the
+    /// Whether the user picked the selected row, rather than it being the
     /// first by default.
     is_user_selection: bool,
     /// Whether ranked results mix kinds under one header, so each row names
@@ -44,9 +51,11 @@ impl Results {
     /// Rebuilds the rows for `query`. A blank query lists every item in a
     /// section per kind; otherwise the matches are listed best first, helped
     /// by each item's `usage`: see [`Usage::score`](crate::search::usage::Usage::score).
+    /// The calculator's `answer` to the query, if any, comes first.
     pub fn update(
         &mut self,
         query: &str,
+        answer: Option<Answer>,
         items: &[Arc<SearchItem>],
         usage: impl Fn(&ItemId) -> f64,
         ranker: &mut Ranker,
@@ -66,6 +75,10 @@ impl Results {
         });
         self.is_mixed = !query.trim().is_empty();
         self.rows.clear();
+        if let Some(answer) = answer {
+            self.rows.push(Row::Header(CALCULATOR_TITLE));
+            self.rows.push(Row::Answer(Arc::new(answer)));
+        }
         if self.is_mixed {
             if !ranked.is_empty() {
                 self.rows.push(Row::Header(RESULTS_TITLE));
@@ -88,7 +101,7 @@ impl Results {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| matches!(row, Row::Item(_)))
+            .filter(|(_, row)| matches!(row, Row::Answer(_) | Row::Item(_)))
             .map(|(row_ix, _)| row_ix)
             .collect();
         self.selected = kept.and_then(|id| self.position_of(&id));
@@ -102,8 +115,9 @@ impl Results {
         &self.rows
     }
 
-    pub fn has_items(&self) -> bool {
-        !self.item_rows.is_empty()
+    /// Whether there is nothing to select: no answer and no items.
+    pub fn is_empty(&self) -> bool {
+        self.item_rows.is_empty()
     }
 
     /// Whether each row should name its kind.
@@ -111,14 +125,19 @@ impl Results {
         self.is_mixed
     }
 
+    /// The selected row: an answer or an item.
+    pub fn selected_row(&self) -> Option<&Row> {
+        Some(&self.rows[self.selected_row_ix()?])
+    }
+
     pub fn selected_item(&self) -> Option<&Arc<SearchItem>> {
-        match &self.rows[self.selected_row_ix()?] {
+        match self.selected_row()? {
             Row::Item(item) => Some(item),
-            Row::Header(_) => None,
+            Row::Header(_) | Row::Answer(_) => None,
         }
     }
 
-    /// The selected item's index in [`rows`](Self::rows).
+    /// The selected row's index in [`rows`](Self::rows).
     pub fn selected_row_ix(&self) -> Option<usize> {
         self.selected.map(|ix| self.item_rows[ix])
     }
@@ -152,7 +171,7 @@ impl Results {
             .iter()
             .position(|&row_ix| match &self.rows[row_ix] {
                 Row::Item(item) => item.id() == id,
-                Row::Header(_) => false,
+                Row::Header(_) | Row::Answer(_) => false,
             })
     }
 }
@@ -161,6 +180,7 @@ impl Results {
 mod tests {
     use super::*;
     use crate::apps::Launch;
+    use crate::calculator::AnswerKind;
     use crate::search::{ItemAction, ItemKind};
 
     fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
@@ -185,6 +205,7 @@ mod tests {
             .iter()
             .map(|row| match row {
                 Row::Header(title) => format!("# {title}"),
+                Row::Answer(answer) => format!("= {}", answer.value()),
                 Row::Item(item) => item.title().to_string(),
             })
             .collect()
@@ -196,8 +217,52 @@ mod tests {
 
     fn results(query: &str, items: &[Arc<SearchItem>]) -> Results {
         let mut results = Results::default();
-        results.update(query, items, |_| 0., &mut Ranker::new(), Selection::First);
+        results.update(
+            query,
+            None,
+            items,
+            |_| 0.,
+            &mut Ranker::new(),
+            Selection::First,
+        );
         results
+    }
+
+    fn answered(query: &str, value: &str, items: &[Arc<SearchItem>]) -> Results {
+        let answer = Answer::new(AnswerKind::Math, query, value, None);
+        let mut results = Results::default();
+        results.update(
+            query,
+            Some(answer),
+            items,
+            |_| 0.,
+            &mut Ranker::new(),
+            Selection::First,
+        );
+        results
+    }
+
+    #[test]
+    fn an_answer_is_listed_first_and_selected() {
+        let results = answered("2+2", "4", &items(&["Files"]));
+        assert_eq!(titles(&results), ["# Calculator", "= 4"]);
+        assert!(!results.is_empty());
+        assert!(matches!(results.selected_row(), Some(Row::Answer(_))));
+        assert_eq!(selected(&results), None);
+    }
+
+    #[test]
+    fn the_selection_moves_from_an_answer_to_the_items() {
+        let mut results = answered("f1", "1 femtometer", &items(&["F1 Manager", "Firefox"]));
+        assert_eq!(
+            titles(&results),
+            ["# Calculator", "= 1 femtometer", "# Results", "F1 Manager"]
+        );
+        assert!(results.select_by(1));
+        assert_eq!(selected(&results).as_deref(), Some("F1 Manager"));
+        assert_eq!(results.selected_row_ix(), Some(3));
+        assert!(results.select_by(-1));
+        assert!(matches!(results.selected_row(), Some(Row::Answer(_))));
     }
 
     #[test]
@@ -221,7 +286,7 @@ mod tests {
     fn no_match_leaves_no_rows_and_no_selection() {
         let results = results("zzz", &items(&["Files", "Firefox"]));
         assert!(results.rows().is_empty());
-        assert!(!results.has_items());
+        assert!(results.is_empty());
         assert_eq!(selected(&results), None);
     }
 
@@ -245,6 +310,7 @@ mod tests {
         // "C" moves up when "A" is uninstalled.
         results.update(
             "",
+            None,
             &items(&["B", "C"]),
             |_| 0.,
             &mut Ranker::new(),
@@ -255,6 +321,7 @@ mod tests {
         // Once it is gone too, the first item is selected.
         results.update(
             "",
+            None,
             &items(&["B"]),
             |_| 0.,
             &mut Ranker::new(),
@@ -269,6 +336,7 @@ mod tests {
         let mut results = results("", &items(&["Hermit Settings"]));
         results.update(
             "",
+            None,
             &items(&["Files", "Hermit Settings"]),
             |_| 0.,
             &mut Ranker::new(),
@@ -283,6 +351,7 @@ mod tests {
         results.select_by(2);
         results.update(
             "al",
+            None,
             &items(&["Alpha", "Beta", "Alphabet"]),
             |_| 0.,
             &mut Ranker::new(),
