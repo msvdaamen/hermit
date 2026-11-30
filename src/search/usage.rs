@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ItemId;
 use crate::storage::{self, Saver};
+use crate::telemetry::private_path;
 
 const FILE_NAME: &str = "usage.json";
 
@@ -61,25 +62,30 @@ impl Usage {
             .map_or(0., |opens| opens.score_at(unix_secs(now)))
     }
 
-    /// Counts an open of the item with `id` at `now`.
+    /// Counts an open of the item with `id` at `now`, then [tidies](Self::tidy)
+    /// the history.
     pub fn record(&mut self, id: &ItemId, now: SystemTime) {
+        self.tidy(now);
         let now = unix_secs(now);
         let opens = self
             .items
             .entry(id.clone())
             .or_insert(Opens { score: 0., at: now });
-        // A clock set back counts the time since as none.
-        let now = now.max(opens.at);
         *opens = Opens {
             score: opens.score_at(now) + 1.,
             at: now,
         };
     }
 
-    /// Drops the items whose opens no longer count for anything, such as
-    /// apps that were uninstalled long ago.
-    fn forget_old(&mut self, now: SystemTime) {
+    /// Brings opens recorded while the clock was ahead back to `now`, so they
+    /// fade from here instead of not at all until the clock catches up. Then
+    /// drops the items whose opens no longer count for anything, such as apps
+    /// uninstalled long ago.
+    fn tidy(&mut self, now: SystemTime) {
         let now = unix_secs(now);
+        for opens in self.items.values_mut() {
+            opens.at = opens.at.min(now);
+        }
         self.items
             .retain(|_, opens| opens.score_at(now) >= FORGOTTEN);
     }
@@ -105,21 +111,47 @@ pub fn file() -> Option<PathBuf> {
 }
 
 /// Reads the usage from `file`, then makes it the global one, saved to `file`
-/// after every open; `None` keeps it in memory only, as in tests. A file that
-/// cannot be read starts the history afresh.
+/// after every open; `None` keeps it in memory only, as in tests.
 pub fn init(file: Option<PathBuf>, cx: &mut App) {
-    let usage = match file.as_deref().map(load) {
-        Some(Ok(usage)) => usage,
-        Some(Err(error)) => {
-            tracing::warn!("starting a new usage history: {error:#}");
-            Usage::default()
-        }
-        None => Usage::default(),
+    let (usage, file) = match file {
+        Some(file) => open(file),
+        None => (Usage::default(), None),
     };
     cx.set_global(Store {
         usage,
-        saver: Saver::new(file, "the usage history"),
+        saver: Saver::new(file, "the usage history", cx),
     });
+}
+
+/// Reads the usage from `file`, and says where to save it: `None` when saving
+/// would overwrite a history that could not be read. A file that is there but
+/// cannot be read, say because of its permissions, is left alone, and this
+/// session's opens are kept in memory only. One that is not valid, such as
+/// one from a newer Hermit, is moved aside and a new history started.
+fn open(file: PathBuf) -> (Usage, Option<PathBuf>) {
+    let error = match load(&file) {
+        Ok(usage) => return (usage, Some(file)),
+        Err(error) => error,
+    };
+    if error.downcast_ref::<serde_json::Error>().is_none() {
+        tracing::warn!("keeping the usage history in memory until Hermit restarts: {error:#}");
+        return (Usage::default(), None);
+    }
+    match storage::set_aside(&file) {
+        Ok(aside) => {
+            tracing::warn!(
+                "starting a new usage history, the old one is in {}: {error:#}",
+                private_path(&aside)
+            );
+            (Usage::default(), Some(file))
+        }
+        Err(set_aside) => {
+            tracing::warn!(
+                "keeping the usage history in memory until Hermit restarts: {error:#}; {set_aside:#}"
+            );
+            (Usage::default(), None)
+        }
+    }
 }
 
 pub fn get(cx: &App) -> &Usage {
@@ -132,7 +164,6 @@ pub fn record(id: &ItemId, cx: &mut App) {
     cx.update_global::<Store, _>(|store, cx| {
         let now = SystemTime::now();
         store.usage.record(id, now);
-        store.usage.forget_old(now);
         store.saver.save(contents(&store.usage), cx);
     });
 }
@@ -152,7 +183,7 @@ fn contents(usage: &Usage) -> Vec<u8> {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use super::{HALF_LIFE, Usage, contents, load};
+    use super::{HALF_LIFE, Usage, contents, load, open};
     use crate::search::{ItemId, ItemKind};
     use crate::storage::{TestDir, write_atomically};
 
@@ -207,21 +238,32 @@ mod tests {
     fn a_clock_set_back_does_not_inflate_the_score() {
         let mut usage = Usage::default();
         usage.record(&id("firefox"), start());
-        usage.record(&id("firefox"), start() - DAY * 30);
-        assert!(close(usage.score(&id("firefox"), start()), 2.));
+        let earlier = start() - DAY * 30;
+        usage.record(&id("firefox"), earlier);
+        assert!(close(usage.score(&id("firefox"), earlier), 2.));
+        assert!(close(usage.score(&id("firefox"), earlier + HALF_LIFE), 1.));
+    }
+
+    #[test]
+    fn opens_while_the_clock_was_ahead_fade_once_it_is_right() {
+        let mut usage = Usage::default();
+        usage.record(&id("firefox"), start() + DAY * 365);
+        // The clock is put right; the next open tidies the history.
+        usage.record(&id("files"), start());
+        assert!(close(usage.score(&id("firefox"), start()), 1.));
+        assert!(close(usage.score(&id("firefox"), start() + HALF_LIFE), 0.5));
     }
 
     #[test]
     fn opens_that_no_longer_count_are_forgotten() {
         let mut usage = Usage::default();
         usage.record(&id("old"), start());
-        usage.record(&id("recent"), start() + DAY * 90);
         // About three months on, the old open still just counts.
-        usage.forget_old(start() + DAY * 90);
+        usage.record(&id("recent"), start() + DAY * 90);
         assert_eq!(usage.items.len(), 2);
-        usage.forget_old(start() + DAY * 100);
+        usage.record(&id("recent"), start() + DAY * 100);
+        assert_eq!(usage.items.len(), 1);
         assert_eq!(usage.score(&id("old"), start()), 0.);
-        assert!(usage.score(&id("recent"), start() + DAY * 100) > 0.);
     }
 
     #[test]
@@ -242,5 +284,41 @@ mod tests {
         let file = dir.file("usage.json");
         write_atomically(&file, b"[1, 2").unwrap();
         assert!(load(&file).is_err());
+    }
+
+    #[test]
+    fn an_invalid_file_is_moved_aside_and_a_new_history_started() {
+        let dir = TestDir::new("usage-set-aside");
+        let file = dir.file("usage.json");
+        write_atomically(&file, b"[1, 2").unwrap();
+        let (usage, save_to) = open(file.clone());
+        assert_eq!(usage, Usage::default());
+        assert_eq!(save_to.as_deref(), Some(file.as_path()));
+        assert!(!file.exists());
+        assert_eq!(
+            std::fs::read(dir.file("usage.json.invalid")).unwrap(),
+            b"[1, 2"
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_overwritten() {
+        let dir = TestDir::new("usage-unreadable");
+        // Reading a folder fails, as reading a file without permission would.
+        let file = dir.file("usage.json");
+        std::fs::create_dir_all(&file).unwrap();
+        let (usage, save_to) = open(file.clone());
+        assert_eq!(usage, Usage::default());
+        assert_eq!(save_to, None);
+        assert!(file.is_dir());
+    }
+
+    #[test]
+    fn a_missing_file_starts_a_history_saved_there() {
+        let dir = TestDir::new("usage-missing");
+        let file = dir.file("usage.json");
+        let (usage, save_to) = open(file.clone());
+        assert_eq!(usage, Usage::default());
+        assert_eq!(save_to, Some(file));
     }
 }

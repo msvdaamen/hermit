@@ -1,12 +1,14 @@
 //! Where Hermit keeps its files, and saving them without losing what was
 //! there.
 
+use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::Context as _;
-use gpui_kit::{App, AppContext as _, Task};
+use gpui_kit::{App, AppContext as _, Subscription, Task};
 use serde::de::DeserializeOwned;
 
 use crate::telemetry::private_path;
@@ -33,21 +35,37 @@ pub fn load_json<T: DeserializeOwned + Default>(file: &Path) -> anyhow::Result<T
 }
 
 /// Saves one file in the background, each save after the last so they land
-/// in order.
+/// in order. Quitting waits for the last save, so a change made just before
+/// Hermit quits is not lost.
 pub struct Saver {
     /// `None` keeps the contents in memory only, as in tests.
     file: Option<PathBuf>,
     /// What the file holds, for the log line when a save fails.
     what: &'static str,
-    saving: Option<Task<()>>,
+    /// The last save, shared with the quit handler that waits for it.
+    saving: Rc<RefCell<Option<Task<()>>>>,
+    _quit: Subscription,
 }
 
 impl Saver {
-    pub fn new(file: Option<PathBuf>, what: &'static str) -> Self {
+    pub fn new(file: Option<PathBuf>, what: &'static str, cx: &App) -> Self {
+        let saving = Rc::new(RefCell::new(None::<Task<()>>));
+        let quit = cx.on_app_quit({
+            let saving = saving.clone();
+            move |_| {
+                let last = saving.borrow_mut().take();
+                async move {
+                    if let Some(last) = last {
+                        last.await;
+                    }
+                }
+            }
+        });
         Self {
             file,
             what,
-            saving: None,
+            saving,
+            _quit: quit,
         }
     }
 
@@ -57,8 +75,9 @@ impl Saver {
             return;
         };
         let what = self.what;
-        let previous = self.saving.take();
-        self.saving = Some(cx.background_spawn(async move {
+        let mut saving = self.saving.borrow_mut();
+        let previous = saving.take();
+        *saving = Some(cx.background_spawn(async move {
             if let Some(previous) = previous {
                 previous.await;
             }
@@ -67,6 +86,17 @@ impl Saver {
             }
         }));
     }
+}
+
+/// Moves `file` aside, to the same name with `.invalid` added, so a file
+/// Hermit cannot make sense of is kept for the user instead of overwritten.
+/// Returns where it went.
+pub fn set_aside(file: &Path) -> anyhow::Result<PathBuf> {
+    let mut name = file.file_name().unwrap_or_default().to_os_string();
+    name.push(".invalid");
+    let aside = file.with_file_name(name);
+    fs::rename(file, &aside).with_context(|| format!("moving {} aside", private_path(file)))?;
+    Ok(aside)
 }
 
 /// Writes through a temporary file, so a crash mid-write cannot leave a
@@ -103,5 +133,39 @@ impl TestDir {
 impl Drop for TestDir {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::{Saver, TestDir, set_aside, write_atomically};
+
+    #[gpui_kit::test]
+    fn quitting_waits_for_the_last_save(cx: &mut TestAppContext) {
+        let dir = TestDir::new("saver-quit");
+        let file = dir.file("data.json");
+        let _saver = cx.update(|cx| {
+            let mut saver = Saver::new(Some(file.clone()), "test data", cx);
+            saver.save(b"first".to_vec(), cx);
+            saver.save(b"last".to_vec(), cx);
+            saver
+        });
+        // Not saved yet: the saves wait for the background executor.
+        assert!(!file.exists());
+        cx.quit();
+        assert_eq!(std::fs::read(&file).unwrap(), b"last");
+    }
+
+    #[test]
+    fn a_file_set_aside_keeps_its_contents() {
+        let dir = TestDir::new("set-aside");
+        let file = dir.file("data.json");
+        write_atomically(&file, b"kept").unwrap();
+        let aside = set_aside(&file).unwrap();
+        assert_eq!(aside, dir.file("data.json.invalid"));
+        assert!(!file.exists());
+        assert_eq!(std::fs::read(aside).unwrap(), b"kept");
     }
 }

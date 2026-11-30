@@ -69,7 +69,7 @@ pub fn load(file: &Path) -> anyhow::Result<Preferences> {
 pub fn init(preferences: Preferences, file: Option<PathBuf>, cx: &mut App) {
     cx.set_global(Store {
         preferences,
-        saver: Saver::new(file, "settings"),
+        saver: Saver::new(file, "settings", cx),
     });
 }
 
