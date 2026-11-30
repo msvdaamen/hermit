@@ -16,18 +16,15 @@ Raycast is a great productivity tool, but it doesn't run on Linux. Hermit aims t
 
 ## Install
 
-Download the installer for your platform from the [latest release](https://github.com/msvdaamen/hermit/releases/latest), or the newest [nightly](https://github.com/msvdaamen/hermit/releases) for what's on `main`. Each one starts Hermit when you sign in.
+Download the installer for your platform from the [latest release](https://github.com/msvdaamen/hermit/releases/latest), or the newest [nightly](https://github.com/msvdaamen/hermit/releases) for what's on `main`:
 
 - **Arch Linux, CachyOS, Manjaro:** `sudo pacman -U hermit-<version>-linux-x86_64.pkg.tar.zst`
 - **Debian, Ubuntu:** `sudo apt install ./hermit-<version>-linux-x86_64.deb`
 - **Fedora, openSUSE:** `sudo dnf install ./hermit-<version>-linux-x86_64.rpm`
-- **Other Linux:** `sudo tar -xzf hermit-<version>-linux-x86_64.tar.gz -C / --strip-components=1 --no-overwrite-dir`
+- **macOS (Apple silicon):** open `Hermit-<version>-macos-arm64.dmg` and drag Hermit to Applications.
+- **Windows:** run `Hermit-<version>-windows-x64-setup.exe`.
 
-  Each Linux download also comes as an `aarch64` build. The packages install `/usr/bin/hermit`, an app-menu entry and an autostart entry in `/etc/xdg/autostart` (turn it off in your desktop's autostart settings). Log out and back in, or run `hermit`, to start it the first time. Installing a newer nightly or release over an older one upgrades it; a nightly counts as older than the release it leads up to.
-- **macOS (Apple silicon):** open `Hermit-<version>-macos-arm64.dmg` and drag Hermit to Applications. The app is not notarized by Apple yet, so the first launch is blocked: open **System Settings → Privacy & Security** and click **Open Anyway**. To start it at login, add it under **System Settings → General → Login Items**.
-- **Windows:** run `Hermit-<version>-windows-x64-setup.exe`. It installs for your account only (no administrator rights needed) and can start Hermit when you sign in. The installer is not code-signed yet, so SmartScreen warns about it: click **More info → Run anyway**. A portable `.zip` is there too.
-
-`SHA256SUMS` lists every download's checksum. Release and nightly builds report to Sentry; see [Telemetry](#telemetry).
+The macOS app isn't notarized and the Windows installer isn't code-signed yet, so both warn the first time. The [installation guide](docs/install.md) explains how to get past that, and covers other Linux distributions, the first start, updating, uninstalling and checking a download. Release and nightly builds report to Sentry; see [Telemetry](#telemetry).
 
 ## Tech stack
 
