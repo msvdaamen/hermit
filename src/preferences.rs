@@ -9,8 +9,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, BorrowAppContext as _, Global, Subscription};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::hotkey::Shortcut;
 use crate::storage::{self, Saver};
 
 const FILE_NAME: &str = "settings.json";
@@ -20,11 +21,21 @@ const FILE_NAME: &str = "settings.json";
 #[serde(default)]
 pub struct Preferences {
     telemetry: bool,
+    /// The shortcut that opens the launcher on macOS and Windows; `None`
+    /// for the default. On Linux the desktop keeps the shortcut instead.
+    #[serde(
+        deserialize_with = "hotkey_or_default",
+        skip_serializing_if = "Option::is_none"
+    )]
+    hotkey: Option<Shortcut>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { telemetry: true }
+        Self {
+            telemetry: true,
+            hotkey: None,
+        }
     }
 }
 
@@ -38,10 +49,43 @@ impl Preferences {
         self.telemetry = telemetry;
     }
 
+    /// The shortcut that opens the launcher, where Hermit registers it itself.
+    pub fn hotkey(&self) -> Shortcut {
+        self.hotkey.clone().unwrap_or_else(Shortcut::default_hotkey)
+    }
+
+    pub fn set_hotkey(&mut self, hotkey: Shortcut) {
+        self.hotkey = (hotkey != Shortcut::default_hotkey()).then_some(hotkey);
+    }
+
     /// What to use when the file is there but cannot be read: the defaults,
     /// with telemetry off, because the file may be where the user turned it off.
     pub fn unreadable() -> Self {
-        Self { telemetry: false }
+        Self {
+            telemetry: false,
+            ..Self::default()
+        }
+    }
+}
+
+/// Reads the saved hotkey, falling back to the default for one Hermit cannot
+/// use (say, edited by hand), rather than losing every other preference.
+fn hotkey_or_default<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Shortcut>, D::Error> {
+    // Any JSON value, so one that is not even a string falls back too.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let hotkey = match &value {
+        serde_json::Value::Null => return Ok(None),
+        serde_json::Value::String(text) => text.parse().map_err(|error| format!("{error}")),
+        _ => Err(format!("{value} is not a shortcut")),
+    };
+    match hotkey {
+        Ok(hotkey) => Ok(Some(hotkey)),
+        Err(error) => {
+            tracing::warn!("using the default hotkey: {error}");
+            Ok(None)
+        }
     }
 }
 
@@ -103,6 +147,7 @@ fn contents(preferences: &Preferences) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{Preferences, contents, load};
+    use crate::hotkey::Shortcut;
     use crate::storage::{TestDir, write_atomically};
 
     #[test]
@@ -144,5 +189,58 @@ mod tests {
     #[test]
     fn an_unreadable_file_turns_telemetry_off() {
         assert!(!Preferences::unreadable().telemetry());
+    }
+
+    #[test]
+    fn a_file_without_a_hotkey_uses_the_default() {
+        let dir = TestDir::new("settings-without-hotkey");
+        let file = dir.file("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"telemetry": false}"#).unwrap();
+        let preferences = load(&file).unwrap();
+        assert!(!preferences.telemetry());
+        assert_eq!(preferences.hotkey(), Shortcut::default_hotkey());
+    }
+
+    #[test]
+    fn a_changed_hotkey_loads_back() {
+        let dir = TestDir::new("settings-hotkey");
+        let file = dir.file("settings.json");
+        let mut preferences = Preferences::default();
+        let hotkey: Shortcut = "ctrl-alt-k".parse().unwrap();
+        preferences.set_hotkey(hotkey.clone());
+        write_atomically(&file, &contents(&preferences)).unwrap();
+        assert!(
+            String::from_utf8(contents(&preferences))
+                .unwrap()
+                .contains("\"ctrl-alt-k\"")
+        );
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.hotkey(), hotkey);
+    }
+
+    #[test]
+    fn a_hotkey_hermit_cannot_use_keeps_the_other_preferences() {
+        let dir = TestDir::new("settings-bad-hotkey");
+        let file = dir.file("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for hotkey in [r#""space""#, "5", "[]", r#"{"key": "space"}"#] {
+            std::fs::write(
+                &file,
+                format!(r#"{{"telemetry": false, "hotkey": {hotkey}}}"#),
+            )
+            .unwrap();
+            let preferences = load(&file).unwrap();
+            assert!(!preferences.telemetry(), "{hotkey}");
+            assert_eq!(preferences.hotkey(), Shortcut::default_hotkey());
+        }
+    }
+
+    #[test]
+    fn the_default_hotkey_is_not_written_down() {
+        let mut preferences = Preferences::default();
+        preferences.set_hotkey("ctrl-k".parse().unwrap());
+        preferences.set_hotkey(Shortcut::default_hotkey());
+        assert_eq!(preferences, Preferences::default());
     }
 }

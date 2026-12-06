@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::components::{Switch, TitleBar};
+use crate::hotkey::HotkeyField;
 use crate::theme::ActiveTheme;
 use crate::{autostart, preferences};
 
@@ -41,6 +42,10 @@ pub const START_AT_LOGIN_DESCRIPTION: &str =
 #[cfg(not(target_os = "windows"))]
 pub const START_AT_LOGIN_DESCRIPTION: &str =
     "Hermit starts in the background when you log in, ready for the hotkey.";
+
+/// The hotkey setting's label and description.
+pub const HOTKEY: &str = "Hotkey";
+pub const HOTKEY_DESCRIPTION: &str = "Opens Hermit from anywhere.";
 
 /// The settings window, if one has been opened. The handle is stale once the
 /// window has been closed; [`show`] handles that.
@@ -152,6 +157,7 @@ impl StartAtLogin {
 struct SettingsView {
     focus_handle: FocusHandle,
     subject: Subject,
+    hotkey: Entity<HotkeyField>,
     start_at_login: StartAtLogin,
     _subscriptions: [Subscription; 2],
 }
@@ -176,6 +182,7 @@ impl SettingsView {
         Self {
             focus_handle,
             subject: Subject::General,
+            hotkey: cx.new(|cx| HotkeyField::new(window, cx)),
             start_at_login: StartAtLogin::read(cx),
             _subscriptions: [preferences, activation],
         }
@@ -285,19 +292,29 @@ impl SettingsView {
     fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let start_at_login = &self.start_at_login;
         let view = cx.entity().downgrade();
-        v_flex().gap_6().child(setting_row(
-            "start-at-login",
-            START_AT_LOGIN,
-            START_AT_LOGIN_DESCRIPTION,
-            start_at_login.error.clone(),
-            Switch::new("start-at-login-switch", START_AT_LOGIN)
-                .checked(start_at_login.enabled)
-                .on_change(move |enabled, _, cx| {
-                    view.update(cx, |this, cx| this.set_start_at_login(enabled, cx))
-                        .ok();
-                }),
-            cx,
-        ))
+        v_flex()
+            .gap_6()
+            .child(setting_row(
+                "hotkey",
+                HOTKEY,
+                HOTKEY_DESCRIPTION,
+                None,
+                self.hotkey.clone(),
+                cx,
+            ))
+            .child(setting_row(
+                "start-at-login",
+                START_AT_LOGIN,
+                START_AT_LOGIN_DESCRIPTION,
+                start_at_login.error.clone(),
+                Switch::new("start-at-login-switch", START_AT_LOGIN)
+                    .checked(start_at_login.enabled)
+                    .on_change(move |enabled, _, cx| {
+                        view.update(cx, |this, cx| this.set_start_at_login(enabled, cx))
+                            .ok();
+                    }),
+                cx,
+            ))
     }
 
     fn render_telemetry(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -387,6 +404,7 @@ mod tests {
 
     use super::SettingsWindow;
     use crate::autostart;
+    use crate::hotkey::{self, Shortcut, Status};
     use crate::preferences::{self, Preferences};
 
     fn open_count(cx: &mut TestAppContext) -> usize {
@@ -395,17 +413,23 @@ mod tests {
 
     /// Opens the settings window, with preferences and start at login kept in memory.
     fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
-        open_with(false, cx)
+        open_with(&[], false, cx)
     }
 
-    /// Opens the settings window, with start at login that fails to change
-    /// when `autostart_fails`.
-    fn open_with(autostart_fails: bool, cx: &mut TestAppContext) -> AnyWindowHandle {
+    /// Opens the settings window, with a hotkey that refuses the shortcuts in
+    /// `taken`, and start at login that fails to change when `autostart_fails`.
+    fn open_with(
+        taken: &[&str],
+        autostart_fails: bool,
+        cx: &mut TestAppContext,
+    ) -> AnyWindowHandle {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx);
             preferences::init(Preferences::default(), None, cx);
             autostart::init_for_test(true, autostart_fails, cx);
+            let taken = taken.iter().map(|text| text.parse().unwrap()).collect();
+            hotkey::init_for_test(taken, cx);
             super::init(cx);
             super::show(cx);
             cx.global::<SettingsWindow>().handle
@@ -428,10 +452,26 @@ mod tests {
         .unwrap();
     }
 
+    fn press(handle: AnyWindowHandle, key: &str, cx: &mut TestAppContext) {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(key, cx);
+        })
+        .unwrap();
+    }
+
     fn checked(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) -> Option<bool> {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.find(id).checked()
+        })
+        .unwrap()
+    }
+
+    fn label(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) -> String {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).label().unwrap_or_default().to_owned()
         })
         .unwrap()
     }
@@ -472,12 +512,114 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_failed_change_to_start_at_login_says_so(cx: &mut TestAppContext) {
-        let handle = open_with(true, cx);
+        let handle = open_with(&[], true, cx);
         click(handle, "start-at-login-switch", cx);
         assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert!(window.find("start-at-login-error").visible());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn records_a_new_hotkey(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Recording"));
+        // Paused, so pressing the current hotkey records it instead of opening Hermit.
+        assert_eq!(cx.update(|cx| hotkey::registered_for_test(cx)), None);
+
+        // Modifiers alone wait for the key.
+        press(handle, "ctrl", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Recording"));
+        press(handle, "ctrl-alt-k", cx);
+
+        let shortcut: Shortcut = "ctrl-alt-k".parse().unwrap();
+        cx.update(|cx| {
+            assert_eq!(preferences::get(cx).hotkey(), shortcut);
+            assert_eq!(hotkey::registered_for_test(cx), Some(shortcut.clone()));
+        });
+        assert_eq!(
+            label(handle, "hotkey-recorder", cx),
+            format!("Hotkey: {}. Change", shortcut.keys().join(" "))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_window_shortcut_is_recorded_rather_than_run(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, super::CLOSE_KEY, cx);
+        cx.run_until_parked();
+        assert_eq!(open_count(cx), 1);
+        let expected: Shortcut = super::CLOSE_KEY.replace("cmd-", "super-").parse().unwrap();
+        cx.update(|cx| assert_eq!(preferences::get(cx).hotkey(), expected));
+    }
+
+    #[gpui_kit::test]
+    fn escape_cancels_recording_and_keeps_the_hotkey(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, "escape", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Hotkey:"));
+        cx.update(|cx| {
+            assert_eq!(preferences::get(cx).hotkey(), Shortcut::default_hotkey());
+            assert_eq!(
+                hotkey::registered_for_test(cx),
+                Some(Shortcut::default_hotkey())
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_key_without_a_modifier_keeps_recording(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, "k", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Recording"));
+        cx.update(|cx| assert_eq!(preferences::get(cx).hotkey(), Shortcut::default_hotkey()));
+    }
+
+    #[gpui_kit::test]
+    fn a_taken_hotkey_keeps_the_old_one(cx: &mut TestAppContext) {
+        let handle = open_with(&["ctrl-alt-k"], false, cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, "ctrl-alt-k", cx);
+        cx.update(|cx| {
+            assert_eq!(preferences::get(cx).hotkey(), Shortcut::default_hotkey());
+            assert_eq!(
+                hotkey::registered_for_test(cx),
+                Some(Shortcut::default_hotkey())
+            );
+        });
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Hotkey:"));
+    }
+
+    #[gpui_kit::test]
+    fn closing_while_recording_registers_the_hotkey_again(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, super::CLOSE_KEY, cx);
+        cx.update_window(handle, |_, window, _| window.remove_window())
+            .ok();
+        cx.run_until_parked();
+        assert!(cx.update(|cx| hotkey::registered_for_test(cx)).is_some());
+    }
+
+    #[gpui_kit::test]
+    fn a_desktop_owned_hotkey_offers_the_desktops_dialog(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        cx.update(|cx| {
+            hotkey::set_desktop_owned_for_test(
+                Status::Active(vec!["Meta".into(), "Space".into()]),
+                true,
+                cx,
+            )
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("hotkey-configure").visible());
         })
         .unwrap();
     }

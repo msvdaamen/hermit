@@ -36,13 +36,6 @@ pub const VERSION: &str = match option_env!("HERMIT_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
-/// Keeps the global hotkey registered for the lifetime of the application.
-struct HotkeyRegistration {
-    _listener: hotkey::HotkeyListener,
-}
-
-impl Global for HotkeyRegistration {}
-
 /// Keeps the tray icon visible for the lifetime of the application.
 struct TrayRegistration {
     _icon: tray::TrayIcon,
@@ -170,15 +163,12 @@ fn main() {
             }
 
             autostart::init(cx);
-            let listener = hotkey::listen(
+            hotkey::init(
                 cx,
                 |cx| launcher::toggle(launcher::Trigger::Hotkey, cx),
                 // Without a hotkey there is no other way in, so show the launcher now.
                 |cx| launcher::show(launcher::Trigger::Startup, cx),
             );
-            cx.set_global(HotkeyRegistration {
-                _listener: listener,
-            });
             tracing::info!("Hermit is running in the background.");
         });
 }
