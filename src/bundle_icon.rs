@@ -19,8 +19,10 @@ use objc2_foundation::{NSInteger, NSPoint, NSRect, NSSize, NSString};
 
 /// Draws the icon of the bundle at `bundle` as a `pixels` square.
 ///
-/// Safe to call off the main thread: AppKit draws images into a bitmap of the
-/// caller's own from any thread.
+/// GPUI calls this on its background threads, several at once. Apple
+/// documents NSWorkspace's icon lookups as safe from any thread (Chromium's
+/// icon loader relies on it too), and the bitmap drawn into belongs to the
+/// calling thread alone.
 pub fn render(bundle: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
     let path = bundle.to_str().context("the bundle's path is not UTF-8")?;
     let side = NSInteger::try_from(pixels).context("the icon is too large")?;
