@@ -48,6 +48,14 @@ pub struct Theme {
     pub switch_thumb_checked: Hsla,
     /// Text that reports a failure, such as an app that would not open.
     pub danger_foreground: Hsla,
+    /// An ordinary button's fill, and the same under the pointer.
+    pub button: Hsla,
+    pub button_hover: Hsla,
+    /// Behind each key of a shortcut, such as the hotkey's.
+    pub keycap: Hsla,
+    /// The radius of a button, a field or a keycap: one tier below a row's,
+    /// since they are smaller.
+    pub control_radius: Rems,
     /// The launcher window's corner radius. In pixels, not rems, because the
     /// compositor shapes its blur with it and knows nothing of rem sizes.
     pub window_radius: Pixels,
@@ -94,6 +102,10 @@ impl Default for Theme {
             switch_thumb: hsla(0., 0., 0.98, 1.),
             switch_thumb_checked: hsla(0., 0., 0.08, 1.),
             danger_foreground: hsla(0., 0.85, 0.72, 1.),
+            button: hsla(0., 0., 1., 0.1),
+            button_hover: hsla(0., 0., 1., 0.16),
+            keycap: hsla(0., 0., 1., 0.12),
+            control_radius: rems(0.375),
             window_radius: px(16.),
             item_radius: rems(0.5),
             scrollbar_width: px(4.),

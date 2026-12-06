@@ -100,7 +100,7 @@ Hermit runs in the background with no window, and shows its icon in the system t
 | macOS | `Option+Space` |
 | Windows | `Alt+Space` (this replaces Windows' own Alt+Space window menu) |
 
-On Linux you can change the shortcut in your desktop's shortcut settings (on KDE: System Settings → Shortcuts → Hermit).
+To change the hotkey, open Hermit Settings (type "settings" in the launcher) and go to **General**. On macOS and Windows, click the hotkey and press the new keys. On Linux your desktop keeps the shortcut: **Change…** opens its own dialog, or change it in its shortcut settings (on KDE: System Settings → Shortcuts → Hermit).
 
 Type to search your apps, then press `Enter` to open one. Press the hotkey again, `Escape`, or click away to close the launcher. You can also left-click the tray icon to open it, and right-click it to quit.
 
