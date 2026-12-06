@@ -40,6 +40,5 @@ trap 'rm -rf "$staging"' EXIT
 root=$staging/$name
 install -Dm755 target/package/hermit "$root/usr/bin/hermit"
 install -Dm644 packaging/linux/dev.hermit.Hermit.desktop "$root/usr/share/applications/dev.hermit.Hermit.desktop"
-install -Dm644 packaging/linux/dev.hermit.Hermit.desktop "$root/etc/xdg/autostart/dev.hermit.Hermit.desktop"
 install -Dm644 assets/icon.svg "$root/usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg"
 tar --owner=0 --group=0 --numeric-owner -C "$staging" -czf "$out/$name.tar.gz" "$name"

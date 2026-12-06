@@ -1,8 +1,7 @@
-//! Linux: XDG autostart entries.
-//!
-//! A user's `$XDG_CONFIG_HOME/autostart` entry takes the place of a
-//! system-wide one with the same name, which is how desktops turn off an
-//! entry a package installed: they write a copy marked `Hidden=true`.
+//! Linux: an XDG autostart entry in the user's `$XDG_CONFIG_HOME/autostart`.
+//! Desktops start it at login and list it in their own autostart settings,
+//! where the user can turn it off too: KDE marks it `Hidden=true`, GNOME sets
+//! `X-GNOME-Autostart-enabled=false`.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
@@ -13,22 +12,22 @@ use crate::desktop_entry::{escape_value, file_name, quote_exec_argument};
 use crate::storage::write_atomically;
 use crate::telemetry::private_path;
 
-/// Where Hermit's autostart entries are, or would be.
-struct Entries {
-    /// The user's entry, which takes the place of a system-wide one.
-    user: PathBuf,
-    /// The first system-wide entry that exists, which an older package or an
-    /// administrator installed.
-    system: Option<PathBuf>,
-}
-
 pub fn is_enabled() -> anyhow::Result<bool> {
-    entries()?.is_enabled()
+    is_enabled_at(&entry_path()?)
 }
 
 pub fn set_enabled(enabled: bool) -> anyhow::Result<()> {
     let executable = env::current_exe().context("locating the hermit executable")?;
-    entries()?.set_enabled(enabled, &without_deleted_marker(&executable))
+    set_enabled_at(
+        &entry_path()?,
+        enabled,
+        &without_deleted_marker(&executable),
+    )
+}
+
+fn entry_path() -> anyhow::Result<PathBuf> {
+    let config_home = dirs::config_dir().context("no configuration directory")?;
+    Ok(config_home.join("autostart").join(file_name()))
 }
 
 /// The path of an executable that was replaced on disk while it ran, as a
@@ -42,72 +41,26 @@ fn without_deleted_marker(executable: &Path) -> PathBuf {
     }
 }
 
-fn entries() -> anyhow::Result<Entries> {
-    let config_home = dirs::config_dir().context("no configuration directory")?;
-    // The spec ignores relative paths in this variable.
-    let config_dirs = env::var_os("XDG_CONFIG_DIRS")
-        .filter(|dirs| !dirs.is_empty())
-        .unwrap_or_else(|| "/etc/xdg".into());
-    let system = env::split_paths(&config_dirs)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("autostart").join(file_name()))
-        .find(|entry| entry.is_file());
-    Ok(Entries {
-        user: config_home.join("autostart").join(file_name()),
-        system,
-    })
-}
-
-impl Entries {
-    fn is_enabled(&self) -> anyhow::Result<bool> {
-        match fs::read_to_string(&self.user) {
-            Ok(contents) => Ok(!is_turned_off(&contents)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => self.system_starts_hermit(),
-            Err(error) => {
-                Err(error).with_context(|| format!("reading {}", private_path(&self.user)))
-            }
-        }
-    }
-
-    /// Whether the system-wide entry, on its own, starts Hermit: there is
-    /// one, and it is not itself turned off.
-    fn system_starts_hermit(&self) -> anyhow::Result<bool> {
-        let Some(system) = &self.system else {
-            return Ok(false);
-        };
-        let contents = fs::read_to_string(system)
-            .with_context(|| format!("reading {}", private_path(system)))?;
-        Ok(!is_turned_off(&contents))
-    }
-
-    /// `executable` is what the user's entry starts, when it has to start
-    /// Hermit itself.
-    fn set_enabled(&self, enabled: bool, executable: &Path) -> anyhow::Result<()> {
-        match (enabled, self.system_starts_hermit()?) {
-            // The system-wide entry starts Hermit once nothing takes its place.
-            (true, true) => self.remove_user_entry(),
-            (true, false) => write_atomically(
-                &self.user,
-                user_entry(&executable.to_string_lossy()).as_bytes(),
-            ),
-            (false, true) => write_atomically(&self.user, HIDDEN_ENTRY.as_bytes()),
-            (false, false) => self.remove_user_entry(),
-        }
-    }
-
-    fn remove_user_entry(&self) -> anyhow::Result<()> {
-        match fs::remove_file(&self.user) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => {
-                Err(error).with_context(|| format!("removing {}", private_path(&self.user)))
-            }
-        }
+fn is_enabled_at(entry: &Path) -> anyhow::Result<bool> {
+    match fs::read_to_string(entry) {
+        Ok(contents) => Ok(!is_turned_off(&contents)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("reading {}", private_path(entry))),
     }
 }
 
-/// Takes the place of the system-wide entry, so Hermit does not start.
-const HIDDEN_ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Hermit\nHidden=true\n";
+/// Writes an entry that starts `executable`, replacing one the desktop
+/// turned off, or removes the entry.
+fn set_enabled_at(entry: &Path, enabled: bool, executable: &Path) -> anyhow::Result<()> {
+    if enabled {
+        return write_atomically(entry, user_entry(&executable.to_string_lossy()).as_bytes());
+    }
+    match fs::remove_file(entry) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("removing {}", private_path(entry))),
+    }
+}
 
 /// An entry that starts `executable` at login.
 fn user_entry(executable: &str) -> String {
@@ -144,72 +97,38 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use super::{Entries, HIDDEN_ENTRY, is_turned_off, without_deleted_marker};
+    use super::{is_enabled_at, is_turned_off, set_enabled_at, without_deleted_marker};
     use crate::storage::{TestDir, write_atomically};
-
-    fn entries(dir: &TestDir, packaged: bool) -> Entries {
-        let system = dir.file("etc/xdg/autostart/dev.hermit.Hermit.desktop");
-        if packaged {
-            write_atomically(&system, b"[Desktop Entry]\nExec=hermit\n").unwrap();
-        }
-        Entries {
-            user: dir.file("home/.config/autostart/dev.hermit.Hermit.desktop"),
-            system: packaged.then_some(system),
-        }
-    }
 
     const EXECUTABLE: &str = "/home/a/hermit/target/debug/hermit";
 
     #[test]
-    fn a_package_starts_hermit_at_login() {
-        let dir = TestDir::new("autostart-packaged");
-        assert!(entries(&dir, true).is_enabled().unwrap());
-    }
+    fn turning_on_writes_an_entry_for_this_executable_and_off_removes_it() {
+        let dir = TestDir::new("autostart-toggle");
+        let entry = dir.file("autostart/dev.hermit.Hermit.desktop");
+        assert!(!is_enabled_at(&entry).unwrap());
 
-    #[test]
-    fn turning_off_hides_the_packages_entry_and_on_restores_it() {
-        let dir = TestDir::new("autostart-packaged-toggle");
-        let entries = entries(&dir, true);
-
-        entries.set_enabled(false, Path::new(EXECUTABLE)).unwrap();
-        assert_eq!(fs::read_to_string(&entries.user).unwrap(), HIDDEN_ENTRY);
-        assert!(!entries.is_enabled().unwrap());
-
-        entries.set_enabled(true, Path::new(EXECUTABLE)).unwrap();
-        assert!(!entries.user.exists());
-        assert!(entries.is_enabled().unwrap());
-    }
-
-    #[test]
-    fn without_a_package_the_users_entry_starts_this_executable() {
-        let dir = TestDir::new("autostart-unpackaged");
-        let entries = entries(&dir, false);
-        assert!(!entries.is_enabled().unwrap());
-
-        entries.set_enabled(true, Path::new(EXECUTABLE)).unwrap();
-        let contents = fs::read_to_string(&entries.user).unwrap();
+        set_enabled_at(&entry, true, Path::new(EXECUTABLE)).unwrap();
+        let contents = fs::read_to_string(&entry).unwrap();
         assert!(contents.contains(&format!("\nExec=\"{EXECUTABLE}\"\n")));
-        assert!(entries.is_enabled().unwrap());
+        assert!(is_enabled_at(&entry).unwrap());
 
-        entries.set_enabled(false, Path::new(EXECUTABLE)).unwrap();
-        assert!(!entries.user.exists());
-        assert!(!entries.is_enabled().unwrap());
+        set_enabled_at(&entry, false, Path::new(EXECUTABLE)).unwrap();
+        assert!(!entry.exists());
+        assert!(!is_enabled_at(&entry).unwrap());
+        // Turning off what is already off is fine.
+        set_enabled_at(&entry, false, Path::new(EXECUTABLE)).unwrap();
     }
 
     #[test]
-    fn a_system_entry_turned_off_is_off_and_turning_on_writes_the_users_own() {
-        let dir = TestDir::new("autostart-system-hidden");
-        let system = dir.file("etc/xdg/autostart/dev.hermit.Hermit.desktop");
-        write_atomically(&system, b"[Desktop Entry]\nExec=hermit\nHidden=true\n").unwrap();
-        let entries = Entries {
-            user: dir.file("home/.config/autostart/dev.hermit.Hermit.desktop"),
-            system: Some(system),
-        };
-        assert!(!entries.is_enabled().unwrap());
+    fn an_entry_the_desktop_turned_off_is_off_until_turned_on_again() {
+        let dir = TestDir::new("autostart-turned-off");
+        let entry = dir.file("autostart/dev.hermit.Hermit.desktop");
+        write_atomically(&entry, b"[Desktop Entry]\nExec=hermit\nHidden=true\n").unwrap();
+        assert!(!is_enabled_at(&entry).unwrap());
 
-        entries.set_enabled(true, Path::new(EXECUTABLE)).unwrap();
-        assert!(fs::read_to_string(&entries.user).unwrap().contains("Exec="));
-        assert!(entries.is_enabled().unwrap());
+        set_enabled_at(&entry, true, Path::new(EXECUTABLE)).unwrap();
+        assert!(is_enabled_at(&entry).unwrap());
     }
 
     #[test]
