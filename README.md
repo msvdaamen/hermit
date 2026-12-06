@@ -41,23 +41,27 @@ The macOS app isn't notarized and the Windows installer isn't code-signed yet, s
 - **macOS:** Xcode and the Xcode command line tools
 - **Windows:** the MSVC toolchain (Visual Studio Build Tools with the "Desktop development with C++" workload)
 
+### Setup
+
+The first time Hermit starts it opens a setup window: a welcome, then the hotkey and whether Hermit starts when you log in, then a prompt to try the hotkey. Nothing is committed until the user finishes the last step (with Finish, or by pressing the hotkey there): only then does Hermit add itself to the platform's login items, if they chose to, and record `onboarded` in `settings.json`. The hotkey is the exception, since the last step asks them to try it. Closing the window earlier changes nothing, so setup opens again on the next start. Start at login begins on for a first run, and otherwise as the system has it, so going through setup again does not undo an earlier choice. Neither the packages nor the Windows installer register Hermit to start at login themselves; setup is the one place that asks. Both choices are also in Hermit Settings → General.
+
 ### Starting at login
 
-Hermit starts at login the way each platform does it, and reads the setting back from there, so turning it off in the system's own settings shows in Hermit too. Turn it on or off under Start at login in Hermit Settings → General:
+Hermit starts at login the way each platform does it, and reads the setting back from there, so turning it off in the system's own settings shows in Hermit too:
 
 - **Linux:** an entry in `~/.config/autostart/dev.hermit.Hermit.desktop` that starts the running executable; turning it off removes it. Desktops list it in their own autostart settings, and an entry they turned off (`Hidden=true`, or GNOME's `X-GNOME-Autostart-enabled=false`) counts as off. The packages install no autostart entry of their own.
 - **macOS:** a launch agent, `~/Library/LaunchAgents/dev.hermit.Hermit.plist`. Hermit refuses to add one while it runs from a read-only volume such as its disk image, or from the copy macOS translocates a quarantined app to, whose paths disappear. On macOS 13 and later, turning Hermit off under Login Items keeps the file but disables it, so Hermit asks `SMAppService` for its status too; only System Settings can turn it back on, so Hermit opens it there.
-- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the installer's "Start Hermit when I sign in" option also writes and the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off.
+- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off.
 
 ### Global hotkey
 
 Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it.
 
-- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it. To change it, use Change… in Hermit Settings → General, which opens the desktop's own dialog (portal version 2 and later), or the desktop's shortcut settings (on KDE: System Settings → Shortcuts → Hermit); Hermit shows whatever key the desktop reports, and follows changes made there. The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup, with Hermit's icon in `~/.local/share/icons/hicolor/scalable/apps/` for the desktop to show on Hermit's windows (and removes both again once a package's entry is installed, so it never hides Hermit from the app menu). A binding lasts only as long as the portal runs, so when the portal restarts Hermit binds the shortcut again.
+- **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it. To change it, use Change… in setup or Hermit Settings, which opens the desktop's own dialog (portal version 2 and later), or the desktop's shortcut settings (on KDE: System Settings → Shortcuts → Hermit); Hermit shows whatever key the desktop reports. The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup, with Hermit's icon in `~/.local/share/icons/hicolor/scalable/apps/` for the desktop to show on Hermit's windows (and removes both again once a package's entry is installed, so it never hides Hermit from the app menu). A binding lasts only as long as the portal runs, so when the portal restarts Hermit binds the shortcut again.
 - **macOS:** `Option+Space` by default.
 - **Windows:** `Alt+Space` by default. This replaces Windows' own Alt+Space window menu, as PowerToys Run does.
 
-On macOS and Windows you record a different shortcut in Hermit Settings → General: click the hotkey and press the new keys (Escape cancels). It needs Control, Alt (Option) or Command (Windows key) with the key. While recording, the current hotkey is paused so it can be pressed too; a shortcut another app already has is refused and the old one stays. It is saved as `hotkey` in `settings.json`, such as `"ctrl-alt-space"`.
+On macOS and Windows you record a different shortcut in setup or Hermit Settings: click the hotkey and press the new keys (Escape cancels). It needs Control, Alt (Option) or Command (Windows key) with the key. While recording, the current hotkey is paused so it can be pressed too; a shortcut another app already has is refused and the old one stays. It is saved as `hotkey` in `settings.json`, such as `"ctrl-alt-space"`.
 
 ### Searching
 
@@ -166,6 +170,7 @@ src/
   main.rs        # Application entry point
   launcher/      # The launcher window, toggled by the hotkey, and its result list
   settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
+  onboarding.rs  # The setup window shown on the first start: hotkey and start at login
   preferences.rs # What the user chose in settings, kept in a JSON file
   autostart/     # Starting at login: XDG autostart (Linux), launch agent (macOS), Run key (Windows)
   commands.rs    # Hermit's own commands, listed in the launcher beside applications

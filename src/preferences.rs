@@ -28,6 +28,9 @@ pub struct Preferences {
         skip_serializing_if = "Option::is_none"
     )]
     hotkey: Option<Shortcut>,
+    /// Whether the user has been through setup, which opens on the first
+    /// start until they have.
+    onboarded: bool,
 }
 
 impl Default for Preferences {
@@ -35,6 +38,7 @@ impl Default for Preferences {
         Self {
             telemetry: true,
             hotkey: None,
+            onboarded: false,
         }
     }
 }
@@ -58,11 +62,22 @@ impl Preferences {
         self.hotkey = (hotkey != Shortcut::default_hotkey()).then_some(hotkey);
     }
 
+    /// Whether the user has been through setup.
+    pub fn is_onboarded(&self) -> bool {
+        self.onboarded
+    }
+
+    pub fn set_onboarded(&mut self, onboarded: bool) {
+        self.onboarded = onboarded;
+    }
+
     /// What to use when the file is there but cannot be read: the defaults,
-    /// with telemetry off, because the file may be where the user turned it off.
+    /// with telemetry off, because the file may be where the user turned it
+    /// off. A file means Hermit has run before, so setup does not open again.
     pub fn unreadable() -> Self {
         Self {
             telemetry: false,
+            onboarded: true,
             ..Self::default()
         }
     }
@@ -93,6 +108,9 @@ fn hotkey_or_default<'de, D: Deserializer<'de>>(
 struct Store {
     preferences: Preferences,
     saver: Saver,
+    /// Whether there was no settings file when Hermit started: it had not
+    /// run before, or not since the file was deleted.
+    first_run: bool,
 }
 
 impl Global for Store {}
@@ -111,10 +129,25 @@ pub fn load(file: &Path) -> anyhow::Result<Preferences> {
 /// Makes `preferences` the global ones, saved to `file` when they change;
 /// `None` keeps them in memory only, as in tests.
 pub fn init(preferences: Preferences, file: Option<PathBuf>, cx: &mut App) {
+    let first_run = file.as_deref().is_none_or(|file| !file.exists());
     cx.set_global(Store {
         preferences,
         saver: Saver::new(file, "settings", cx),
+        first_run,
     });
+}
+
+/// Like [`init`] with the preferences kept in memory, as if a settings file
+/// had been there: Hermit has run before.
+#[cfg(test)]
+pub fn init_returning_for_test(preferences: Preferences, cx: &mut App) {
+    init(preferences, None, cx);
+    cx.global_mut::<Store>().first_run = false;
+}
+
+/// Whether Hermit found no settings file when it started, as on its first run.
+pub fn is_first_run(cx: &App) -> bool {
+    cx.global::<Store>().first_run
 }
 
 pub fn get(cx: &App) -> &Preferences {
@@ -189,16 +222,18 @@ mod tests {
     #[test]
     fn an_unreadable_file_turns_telemetry_off() {
         assert!(!Preferences::unreadable().telemetry());
+        assert!(Preferences::unreadable().is_onboarded());
     }
 
     #[test]
-    fn a_file_without_a_hotkey_uses_the_default() {
-        let dir = TestDir::new("settings-without-hotkey");
+    fn a_file_from_before_setup_existed_opens_setup() {
+        let dir = TestDir::new("settings-before-setup");
         let file = dir.file("settings.json");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, r#"{"telemetry": false}"#).unwrap();
         let preferences = load(&file).unwrap();
         assert!(!preferences.telemetry());
+        assert!(!preferences.is_onboarded());
         assert_eq!(preferences.hotkey(), Shortcut::default_hotkey());
     }
 
@@ -209,6 +244,7 @@ mod tests {
         let mut preferences = Preferences::default();
         let hotkey: Shortcut = "ctrl-alt-k".parse().unwrap();
         preferences.set_hotkey(hotkey.clone());
+        preferences.set_onboarded(true);
         write_atomically(&file, &contents(&preferences)).unwrap();
         assert!(
             String::from_utf8(contents(&preferences))
@@ -217,6 +253,7 @@ mod tests {
         );
         let loaded = load(&file).unwrap();
         assert_eq!(loaded.hotkey(), hotkey);
+        assert!(loaded.is_onboarded());
     }
 
     #[test]

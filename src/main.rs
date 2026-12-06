@@ -13,6 +13,7 @@ mod hotkey;
 mod icon;
 mod icon_set;
 mod launcher;
+mod onboarding;
 mod preferences;
 mod search;
 mod settings;
@@ -147,6 +148,7 @@ fn main() {
             calculator::init(cx);
             launcher::init(cx);
             settings::init(cx);
+            onboarding::init(cx);
 
             match tray::spawn(cx, |action, cx| match action {
                 tray::TrayAction::Open => launcher::show(launcher::Trigger::Tray, cx),
@@ -165,10 +167,21 @@ fn main() {
             autostart::init(cx);
             hotkey::init(
                 cx,
-                |cx| launcher::toggle(launcher::Trigger::Hotkey, cx),
-                // Without a hotkey there is no other way in, so show the launcher now.
-                |cx| launcher::show(launcher::Trigger::Startup, cx),
+                |cx| {
+                    if onboarding::hotkey_pressed(cx) {
+                        launcher::toggle(launcher::Trigger::Hotkey, cx);
+                    }
+                },
+                // Without a hotkey there is no other way in, so show the launcher
+                // now, unless setup opens or is open: it says how to get in instead.
+                |cx| {
+                    let setup = onboarding::is_open(cx) || !preferences::get(cx).is_onboarded();
+                    if !setup {
+                        launcher::show(launcher::Trigger::Startup, cx);
+                    }
+                },
             );
+            onboarding::show_if_needed(cx);
             tracing::info!("Hermit is running in the background.");
         });
 }

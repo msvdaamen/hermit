@@ -51,11 +51,29 @@ pub struct Theme {
     /// An ordinary button's fill, and the same under the pointer.
     pub button: Hsla,
     pub button_hover: Hsla,
+    /// The fill and text of the one button that commits a step, such as
+    /// Continue, and its fill under the pointer. Light on the dark glass,
+    /// like a switch that is on, so it stands out without an accent color.
+    pub button_primary: Hsla,
+    pub button_primary_hover: Hsla,
+    pub button_primary_foreground: Hsla,
     /// Behind each key of a shortcut, such as the hotkey's.
     pub keycap: Hsla,
+    /// Hermit's violet, from its icon. Spent sparingly, where setup
+    /// welcomes the user: its progress, symbols and success badge.
+    pub accent: Hsla,
+    /// The accent, faint: behind a symbol drawn in the accent.
+    pub accent_subtle: Hsla,
+    /// The accent's light, glowing behind Hermit's icon in setup.
+    pub accent_glow: Hsla,
+    /// A group of related content lifted off a window, such as setup's
+    /// choices: a faint fill inside a hairline border.
+    pub card: Hsla,
     /// The radius of a button, a field or a keycap: one tier below a row's,
     /// since they are smaller.
     pub control_radius: Rems,
+    /// A card's radius: one tier above a row's, since a card holds rows.
+    pub card_radius: Rems,
     /// The launcher window's corner radius. In pixels, not rems, because the
     /// compositor shapes its blur with it and knows nothing of rem sizes.
     pub window_radius: Pixels,
@@ -104,8 +122,16 @@ impl Default for Theme {
             danger_foreground: hsla(0., 0.85, 0.72, 1.),
             button: hsla(0., 0., 1., 0.1),
             button_hover: hsla(0., 0., 1., 0.16),
+            button_primary: hsla(0., 0., 0.98, 1.),
+            button_primary_hover: hsla(0., 0., 0.86, 1.),
+            button_primary_foreground: hsla(0., 0., 0.08, 1.),
             keycap: hsla(0., 0., 1., 0.12),
+            accent: hsla(257. / 360., 0.82, 0.68, 1.),
+            accent_subtle: hsla(257. / 360., 0.82, 0.68, 0.16),
+            accent_glow: hsla(257. / 360., 0.9, 0.62, 0.6),
+            card: hsla(0., 0., 1., 0.04),
             control_radius: rems(0.375),
+            card_radius: rems(0.75),
             window_radius: px(16.),
             item_radius: rems(0.5),
             scrollbar_width: px(4.),
@@ -128,6 +154,17 @@ impl Theme {
                 .inset(),
             BoxShadow::new(px(0.), px(1.), self.edge_highlight).inset(),
             BoxShadow::new(px(0.), px(-1.), self.edge_shade).inset(),
+        ]
+    }
+
+    /// A soft light around an element, in the accent: drawn outside its
+    /// bounds and blurred far past them, so a small element casts a glow.
+    /// In pixels, like other shadows.
+    pub fn accent_glow(&self) -> Vec<BoxShadow> {
+        vec![
+            BoxShadow::new(px(0.), px(0.), self.accent_glow)
+                .blur_radius(px(96.))
+                .spread_radius(px(20.)),
         ]
     }
 
