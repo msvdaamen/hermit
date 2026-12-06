@@ -4,14 +4,18 @@
 //! pixel grid (Papirus has a 24px and a 48px 1Password logo, not one scaled).
 //! Drawing the 48px design at 24px loses that alignment and looks soft, so
 //! a set keeps every size found and each display picks its own.
+//!
+//! On macOS a set holds an app bundle instead, whose icon only the system
+//! can draw: show a set with `crisp_image`, never by reading its
+//! files directly.
 
 use std::path::Path;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconSet {
-    /// Image files and the size in device pixels each was made for, smallest
-    /// first, without repeated files.
+    /// Image files (or an app bundle, see above) and the size in device
+    /// pixels each was made for, smallest first, without repeated files.
     files: Vec<(u32, Arc<Path>)>,
 }
 
