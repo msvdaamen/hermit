@@ -280,4 +280,57 @@ mod tests {
         preferences.set_hotkey(Shortcut::default_hotkey());
         assert_eq!(preferences, Preferences::default());
     }
+
+    #[test]
+    fn a_file_without_a_hotkey_uses_the_default() {
+        let dir = TestDir::new("settings-without-hotkey");
+        let file = dir.file("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"telemetry": false}"#).unwrap();
+        let preferences = load(&file).unwrap();
+        assert!(!preferences.telemetry());
+        assert_eq!(preferences.hotkey(), Shortcut::default_hotkey());
+    }
+
+    #[test]
+    fn a_changed_hotkey_loads_back() {
+        let dir = TestDir::new("settings-hotkey");
+        let file = dir.file("settings.json");
+        let mut preferences = Preferences::default();
+        let hotkey: Shortcut = "ctrl-alt-k".parse().unwrap();
+        preferences.set_hotkey(hotkey.clone());
+        write_atomically(&file, &contents(&preferences)).unwrap();
+        assert!(
+            String::from_utf8(contents(&preferences))
+                .unwrap()
+                .contains("\"ctrl-alt-k\"")
+        );
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.hotkey(), hotkey);
+    }
+
+    #[test]
+    fn a_hotkey_hermit_cannot_use_keeps_the_other_preferences() {
+        let dir = TestDir::new("settings-bad-hotkey");
+        let file = dir.file("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for hotkey in [r#""space""#, "5", "[]", r#"{"key": "space"}"#] {
+            std::fs::write(
+                &file,
+                format!(r#"{{"telemetry": false, "hotkey": {hotkey}}}"#),
+            )
+            .unwrap();
+            let preferences = load(&file).unwrap();
+            assert!(!preferences.telemetry(), "{hotkey}");
+            assert_eq!(preferences.hotkey(), Shortcut::default_hotkey());
+        }
+    }
+
+    #[test]
+    fn the_default_hotkey_is_not_written_down() {
+        let mut preferences = Preferences::default();
+        preferences.set_hotkey("ctrl-k".parse().unwrap());
+        preferences.set_hotkey(Shortcut::default_hotkey());
+        assert_eq!(preferences, Preferences::default());
+    }
 }
