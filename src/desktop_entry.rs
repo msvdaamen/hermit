@@ -1,4 +1,4 @@
-//! The `.desktop` entry the portal needs to identify Hermit.
+//! Hermit's `.desktop` entry, which the hotkey portal needs to identify Hermit.
 //!
 //! Portals resolve an app id to its desktop entry; without one, registering the
 //! app id fails and KDE refuses to bind shortcuts for an anonymous app. Desktops
@@ -21,7 +21,7 @@ const GENERATED_HEADER: &str = "[Desktop Entry]\n\
 
 /// The icon the generated entry points to. A package installs the same file
 /// in the system's icon theme.
-const ICON_SVG: &[u8] = include_bytes!("../../assets/icon.svg");
+const ICON_SVG: &[u8] = include_bytes!("../assets/icon.svg");
 
 /// Makes sure the portal finds a desktop entry for Hermit.
 ///
@@ -30,7 +30,7 @@ const ICON_SVG: &[u8] = include_bytes!("../../assets/icon.svg");
 /// app menus. Otherwise this writes `$XDG_DATA_HOME/applications/<APP_ID>.desktop`,
 /// pointing at the running executable and at Hermit's icon, which it writes to
 /// `$XDG_DATA_HOME/icons`. Files that are up to date are left alone.
-pub(super) fn ensure_installed() -> anyhow::Result<()> {
+pub fn ensure_installed() -> anyhow::Result<()> {
     let data_home = data_home()?;
     let path = data_home.join("applications").join(file_name());
     let icon_path = icon_path(&data_home);
@@ -75,7 +75,7 @@ fn write_if_changed(path: &Path, contents: &[u8]) -> anyhow::Result<bool> {
     Ok(true)
 }
 
-fn file_name() -> String {
+pub fn file_name() -> String {
     format!("{}.desktop", crate::APP_ID)
 }
 
@@ -123,7 +123,7 @@ fn data_home() -> anyhow::Result<PathBuf> {
 }
 
 /// Escapes a string value per the Desktop Entry specification.
-fn escape_value(value: &str) -> String {
+pub fn escape_value(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -138,7 +138,7 @@ fn escape_value(value: &str) -> String {
 }
 
 /// Quotes one `Exec` argument per the Desktop Entry specification.
-fn quote_exec_argument(argument: &str) -> String {
+pub fn quote_exec_argument(argument: &str) -> String {
     let mut quoted = String::with_capacity(argument.len() + 2);
     quoted.push('"');
     for character in argument.chars() {

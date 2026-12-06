@@ -64,7 +64,7 @@ Every Linux download installs the same files:
 - `/etc/xdg/autostart/dev.hermit.Hermit.desktop`, which starts Hermit when you log in
 - `/usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg`, its icon
 
-To start Hermit the first time, log out and back in, or run `hermit`. To stop it starting at login, turn it off in your desktop's autostart settings (on KDE: System Settings → Autostart).
+To start Hermit the first time, log out and back in, or run `hermit`. To stop it starting at login, turn off **Start at login** in Hermit Settings, or turn it off in your desktop's autostart settings (on KDE: System Settings → Autostart).
 
 ### What your desktop needs
 
@@ -79,16 +79,16 @@ Hermit runs on Macs with Apple silicon (M1 or newer), on macOS 11 Big Sur or lat
 2. Open Hermit from Applications. Hermit isn't notarized by Apple yet, so macOS blocks it the first time.
 3. Open **System Settings → Privacy & Security**, scroll down to the message about Hermit and click **Open Anyway**, then confirm.
 
-To start Hermit when you log in, add it under **System Settings → General → Login Items**.
+To start Hermit when you log in, turn on **Start at login** in Hermit Settings (type "settings" in the launcher). You can also turn it off under **System Settings → General → Login Items**.
 
 ## Windows
 
 1. Run `Hermit-<version>-windows-x64-setup.exe`. The installer isn't code-signed yet, so SmartScreen warns about it: click **More info → Run anyway**.
-2. Follow the installer. It installs for your account only, so it doesn't need administrator rights. Leave **Start Hermit when I sign in** checked to have it start automatically.
+2. Follow the installer. It installs for your account only, so it doesn't need administrator rights. Leave **Start Hermit when I sign in** checked to have it start automatically. You can change this later under **Start at sign-in** in Hermit Settings.
 
 Hermit installs to `%LOCALAPPDATA%\Programs\Hermit` and adds itself to the Start menu.
 
-If you'd rather not install anything, unpack `Hermit-<version>-windows-x64-portable.zip` anywhere and run `hermit.exe`. The portable version doesn't start when you sign in and doesn't add a Start menu entry.
+If you'd rather not install anything, unpack `Hermit-<version>-windows-x64-portable.zip` anywhere and run `hermit.exe`. The portable version doesn't add a Start menu entry, and starts when you sign in only if you turn that on in its settings. Move its folder and it can no longer start at sign-in; turn the setting off and on again to fix that.
 
 ## First start
 
@@ -139,13 +139,13 @@ sudo rm /usr/bin/hermit \
   /usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg
 ```
 
-**macOS:** quit Hermit from its tray icon, remove it from Login Items if you added it, and move Hermit from Applications to the Trash.
+**macOS:** turn off **Start at login** in Hermit Settings (or delete `~/Library/LaunchAgents/dev.hermit.Hermit.plist`), quit Hermit from its tray icon, and move Hermit from Applications to the Trash.
 
 **Windows:** open **Settings → Apps → Installed apps**, find Hermit and choose **Uninstall**. For the portable version, quit Hermit and delete its folder.
 
 Uninstalling leaves your settings, and the history of what you opened that Hermit ranks results by, behind. To remove them too, delete:
 
-- **Linux:** `~/.config/hermit` and `~/.local/share/hermit`
+- **Linux:** `~/.config/hermit` and `~/.local/share/hermit`, and `~/.config/autostart/dev.hermit.Hermit.desktop` if you turned starting at login off
 - **macOS:** `~/Library/Application Support/Hermit`
 - **Windows:** `%APPDATA%\Hermit`
 

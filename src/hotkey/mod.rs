@@ -5,8 +5,6 @@
 //!   change it in the desktop's shortcut settings.
 //! - macOS and Windows: the `global-hotkey` crate, which registers the key directly.
 
-#[cfg(target_os = "linux")]
-mod desktop_entry;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod native;
 #[cfg(target_os = "linux")]
