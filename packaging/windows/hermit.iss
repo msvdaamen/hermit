@@ -50,11 +50,6 @@ Source: "hermit.ico"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app}\hermit.ico"
 
-[InstallDelete]
-; Earlier installers started Hermit from a Startup folder shortcut. Hermit's
-; setup now asks, and adds itself to the Run key (src/autostart/windows.rs).
-Type: files; Name: "{userstartup}\Hermit.lnk"
-
 [Run]
 Filename: "{app}\hermit.exe"; Description: "Start Hermit"; Flags: nowait postinstall
 

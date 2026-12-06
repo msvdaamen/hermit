@@ -49,9 +49,9 @@ The first time Hermit starts it opens a setup window: a welcome, then the hotkey
 
 Hermit starts at login the way each platform does it, and reads the setting back from there, so turning it off in the system's own settings shows in Hermit too:
 
-- **Linux:** an entry in `~/.config/autostart/dev.hermit.Hermit.desktop` that starts the running executable. A system-wide entry in `/etc/xdg/autostart` (which packages before setup installed, or an administrator might) is turned off with a copy marked `Hidden=true` there instead, as desktops' own autostart settings do.
+- **Linux:** an entry in `~/.config/autostart/dev.hermit.Hermit.desktop` that starts the running executable; turning it off removes it. Desktops list it in their own autostart settings, and an entry they turned off (`Hidden=true`, or GNOME's `X-GNOME-Autostart-enabled=false`) counts as off. The packages install no autostart entry of their own.
 - **macOS:** a launch agent, `~/Library/LaunchAgents/dev.hermit.Hermit.plist`. Hermit refuses to add one while it runs from a read-only volume such as its disk image, or from the copy macOS translocates a quarantined app to, whose paths disappear. On macOS 13 and later, turning Hermit off under Login Items keeps the file but disables it, so Hermit asks `SMAppService` for its status too; only System Settings can turn it back on, so Hermit opens it there.
-- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off. The Startup folder shortcut earlier installers made is removed on upgrade.
+- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off.
 
 ### Global hotkey
 

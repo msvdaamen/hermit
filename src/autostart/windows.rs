@@ -2,8 +2,7 @@
 //! installer writes it. Task Manager lists it under Startup apps; turning it
 //! off there marks it in the `StartupApproved` key instead of removing it.
 
-use std::path::PathBuf;
-use std::{env, fs, io};
+use std::env;
 
 use anyhow::Context as _;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
@@ -19,9 +18,6 @@ const APPROVED_KEY: PCWSTR =
 const VALUE_NAME: PCWSTR = w!("Hermit");
 
 pub fn is_enabled() -> anyhow::Result<bool> {
-    if legacy_shortcut().is_some_and(|shortcut| shortcut.is_file()) {
-        return Ok(true);
-    }
     if !has_value(RUN_KEY, RRF_RT_REG_SZ)? {
         return Ok(false);
     }
@@ -53,7 +49,7 @@ pub fn set_enabled(enabled: bool) -> anyhow::Result<()> {
     } else {
         delete_value(RUN_KEY, "removing Hermit from the Run key")?;
     }
-    remove_legacy_shortcut()
+    Ok(())
 }
 
 /// Whether the user turned Hermit off under Task Manager's Startup apps,
@@ -105,22 +101,4 @@ fn delete_value(key: PCWSTR, doing: &'static str) -> anyhow::Result<()> {
 
 fn is_missing(result: WIN32_ERROR) -> bool {
     result == ERROR_FILE_NOT_FOUND
-}
-
-/// The Startup folder shortcut that installers before the Run key created.
-fn legacy_shortcut() -> Option<PathBuf> {
-    dirs::config_dir()
-        .map(|roaming| roaming.join(r"Microsoft\Windows\Start Menu\Programs\Startup\Hermit.lnk"))
-}
-
-/// Removes the Startup folder shortcut, so the Run key alone decides.
-fn remove_legacy_shortcut() -> anyhow::Result<()> {
-    let Some(shortcut) = legacy_shortcut() else {
-        return Ok(());
-    };
-    match fs::remove_file(&shortcut) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error).context("removing the old Startup folder shortcut"),
-    }
 }
