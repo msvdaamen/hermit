@@ -57,10 +57,6 @@ Name: "{autoprograms}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app
 ; The value Hermit's own "Start at sign-in" setting turns on and off (src/autostart/windows.rs).
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Hermit"; ValueData: """{app}\hermit.exe"""; Tasks: startup
 
-[InstallDelete]
-; Earlier installers started Hermit from a Startup folder shortcut; the Run value replaces it.
-Type: files; Name: "{userstartup}\Hermit.lnk"
-
 [Run]
 Filename: "{app}\hermit.exe"; Description: "Start Hermit"; Flags: nowait postinstall
 

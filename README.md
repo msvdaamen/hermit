@@ -45,9 +45,9 @@ The macOS app isn't notarized and the Windows installer isn't code-signed yet, s
 
 Hermit starts at login the way each platform does it, and reads the setting back from there, so turning it off in the system's own settings shows in Hermit too. Turn it on or off under Start at login in Hermit Settings → General:
 
-- **Linux:** the packages install `/etc/xdg/autostart/dev.hermit.Hermit.desktop`. Turning it off writes a copy marked `Hidden=true` to `~/.config/autostart/`, as desktops' own autostart settings do; turning it back on removes that copy. Without a package, or when the system-wide entry is itself turned off, Hermit writes its own entry there instead, which starts the running executable.
+- **Linux:** an entry in `~/.config/autostart/dev.hermit.Hermit.desktop` that starts the running executable; turning it off removes it. Desktops list it in their own autostart settings, and an entry they turned off (`Hidden=true`, or GNOME's `X-GNOME-Autostart-enabled=false`) counts as off. The packages install no autostart entry of their own.
 - **macOS:** a launch agent, `~/Library/LaunchAgents/dev.hermit.Hermit.plist`. Hermit refuses to add one while it runs from a read-only volume such as its disk image, or from the copy macOS translocates a quarantined app to, whose paths disappear. On macOS 13 and later, turning Hermit off under Login Items keeps the file but disables it, so Hermit asks `SMAppService` for its status too; only System Settings can turn it back on, so Hermit opens it there.
-- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the installer's "Start Hermit when I sign in" option also writes and the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off. The Startup folder shortcut earlier installers made is removed on upgrade.
+- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the installer's "Start Hermit when I sign in" option also writes and the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off.
 
 ### Global hotkey
 

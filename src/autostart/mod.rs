@@ -1,9 +1,6 @@
 //! Starting Hermit when the user logs in, the way each platform does it:
 //!
-//! - Linux: an XDG autostart entry in the user's `~/.config/autostart`. One
-//!   installed for everyone in `/etc/xdg/autostart` (by older packages, or an
-//!   administrator) is turned off with a hidden copy there instead, as
-//!   desktops' own autostart settings do.
+//! - Linux: an XDG autostart entry in the user's `~/.config/autostart`.
 //! - macOS: a launch agent in `~/Library/LaunchAgents`.
 //! - Windows: a value under the current user's `Run` registry key, which
 //!   Task Manager's Startup apps list shows and can turn off.

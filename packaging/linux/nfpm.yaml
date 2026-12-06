@@ -34,10 +34,6 @@ contents:
       mode: 0755
   - src: packaging/linux/dev.hermit.Hermit.desktop
     dst: /usr/share/applications/dev.hermit.Hermit.desktop
-  # Starts Hermit at login. Turn it off in the desktop's autostart settings.
-  - src: packaging/linux/dev.hermit.Hermit.desktop
-    dst: /etc/xdg/autostart/dev.hermit.Hermit.desktop
-    type: config
   - src: assets/icon.svg
     dst: /usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg
 
