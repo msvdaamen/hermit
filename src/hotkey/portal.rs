@@ -143,7 +143,7 @@ async fn bind() -> anyhow::Result<Binding> {
     // call on a connection, and GPUI already uses the shared one for settings.
     let connection = zbus::Connection::session().await?;
     // Registration resolves the app id to its desktop entry, so install that first.
-    if let Err(error) = super::desktop_entry::ensure_installed() {
+    if let Err(error) = crate::desktop_entry::ensure_installed() {
         tracing::warn!("could not install the desktop entry: {error:#}");
     }
     let app_id: AppID = crate::APP_ID.parse()?;

@@ -1,14 +1,13 @@
 //! The settings window, opened by the launcher's "Hermit Settings" command.
 //! An ordinary window, unlike the launcher: it stays open until it is closed.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::base::{Button, Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
+use gpui_kit::base::{Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::components::Switch;
-use crate::preferences;
+use crate::components::{Switch, TitleBar};
 use crate::theme::ActiveTheme;
+use crate::{autostart, preferences};
 
 actions!(
     settings,
@@ -29,6 +28,19 @@ const CLOSE_KEY: &str = "ctrl-w";
 /// The window's title, shown by the desktop and by the title bar Hermit draws
 /// where the desktop draws none.
 const TITLE: &str = "Hermit Settings";
+
+/// The start-at-login setting's label and description, in each platform's
+/// words: Windows signs in, the others log in.
+#[cfg(target_os = "windows")]
+pub const START_AT_LOGIN: &str = "Start at sign-in";
+#[cfg(not(target_os = "windows"))]
+pub const START_AT_LOGIN: &str = "Start at login";
+#[cfg(target_os = "windows")]
+pub const START_AT_LOGIN_DESCRIPTION: &str =
+    "Hermit starts in the background when you sign in, ready for the hotkey.";
+#[cfg(not(target_os = "windows"))]
+pub const START_AT_LOGIN_DESCRIPTION: &str =
+    "Hermit starts in the background when you log in, ready for the hotkey.";
 
 /// The settings window, if one has been opened. The handle is stale once the
 /// window has been closed; [`show`] handles that.
@@ -89,22 +101,50 @@ fn window_options(cx: &App) -> WindowOptions {
 /// A group of settings, listed in the sidebar and shown one at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Subject {
+    General,
     Telemetry,
 }
 
 impl Subject {
     /// In sidebar order.
-    const ALL: [Self; 1] = [Self::Telemetry];
+    const ALL: [Self; 2] = [Self::General, Self::Telemetry];
 
     fn title(self) -> &'static str {
         match self {
+            Self::General => "General",
             Self::Telemetry => "Telemetry",
         }
     }
 
     fn id(self) -> &'static str {
         match self {
+            Self::General => "general",
             Self::Telemetry => "telemetry",
+        }
+    }
+}
+
+/// Whether Hermit starts at login, as the system last said, and why the
+/// last attempt to read or change it failed.
+struct StartAtLogin {
+    enabled: bool,
+    error: Option<SharedString>,
+}
+
+impl StartAtLogin {
+    fn read(cx: &App) -> Self {
+        match autostart::is_enabled(cx) {
+            Ok(enabled) => Self {
+                enabled,
+                error: None,
+            },
+            Err(error) => {
+                tracing::warn!("could not read whether Hermit starts at login: {error:#}");
+                Self {
+                    enabled: false,
+                    error: Some("Couldn't read this setting.".into()),
+                }
+            }
         }
     }
 }
@@ -112,7 +152,8 @@ impl Subject {
 struct SettingsView {
     focus_handle: FocusHandle,
     subject: Subject,
-    _preferences: Subscription,
+    start_at_login: StartAtLogin,
+    _subscriptions: [Subscription; 2],
 }
 
 impl SettingsView {
@@ -124,11 +165,31 @@ impl SettingsView {
         let preferences = preferences::observe(cx, move |cx| {
             view.update(cx, |_, cx| cx.notify()).ok();
         });
+        // The system's own settings can change it while this window is in
+        // the background, so read it again when the window comes forward.
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.start_at_login = StartAtLogin::read(cx);
+                cx.notify();
+            }
+        });
         Self {
             focus_handle,
-            subject: Subject::Telemetry,
-            _preferences: preferences,
+            subject: Subject::General,
+            start_at_login: StartAtLogin::read(cx),
+            _subscriptions: [preferences, activation],
         }
+    }
+
+    fn set_start_at_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        match autostart::set_enabled(enabled, cx) {
+            Ok(()) => self.start_at_login = StartAtLogin::read(cx),
+            Err(error) => {
+                tracing::error!("could not change whether Hermit starts at login: {error:#}");
+                self.start_at_login.error = Some(format!("Couldn't change this: {error:#}").into());
+            }
+        }
+        cx.notify();
     }
 
     fn close(&mut self, _: &Close, window: &mut Window, _: &mut Context<Self>) {
@@ -195,6 +256,7 @@ impl SettingsView {
 
     fn render_subject(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.subject {
+            Subject::General => self.render_general(cx).into_any_element(),
             Subject::Telemetry => self.render_telemetry(cx).into_any_element(),
         };
         let foreground = cx.theme().foreground;
@@ -220,70 +282,77 @@ impl SettingsView {
             .test_support()
     }
 
-    fn render_telemetry(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const LABEL: &str = "Send telemetry";
-        let theme = cx.theme();
-        h_flex()
-            .gap_4()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .text_sm()
-                    .child(div().text_color(theme.foreground).child(LABEL))
-                    .child(div().text_color(theme.muted_foreground).child(
-                        "Crash reports, errors and usage statistics help improve Hermit. \
-                         Nothing is sent while this is off.",
-                    )),
-            )
-            .child(
-                Switch::new("telemetry-switch", LABEL)
-                    .checked(preferences::get(cx).telemetry())
-                    .on_change(|telemetry, _, cx| {
-                        preferences::update(cx, |preferences| {
-                            preferences.set_telemetry(telemetry);
-                        });
-                    }),
-            )
+    fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let start_at_login = &self.start_at_login;
+        let view = cx.entity().downgrade();
+        v_flex().gap_6().child(setting_row(
+            "start-at-login",
+            START_AT_LOGIN,
+            START_AT_LOGIN_DESCRIPTION,
+            start_at_login.error.clone(),
+            Switch::new("start-at-login-switch", START_AT_LOGIN)
+                .checked(start_at_login.enabled)
+                .on_change(move |enabled, _, cx| {
+                    view.update(cx, |this, cx| this.set_start_at_login(enabled, cx))
+                        .ok();
+                }),
+            cx,
+        ))
     }
 
-    /// The title and a close button, for desktops that leave decorations to
-    /// the app. Dragging the title moves the window.
-    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let item_hover = theme.item_hover;
-        h_flex()
-            .flex_shrink_0()
-            .h(rems(2.5))
-            .pr_1p5()
-            .border_b_1()
-            .border_color(theme.border)
-            .text_sm()
-            .child(
-                div()
-                    .id("title-bar")
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .px_4()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(TITLE)
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
-            )
-            .child(
-                Button::new("close")
-                    .accessibility_label("Close")
-                    .tab_stop(false)
-                    .size(rems(1.75))
-                    .rounded(theme.item_radius)
-                    .text_color(theme.muted_foreground)
-                    .hover(move |style| style.bg(item_hover))
-                    .child(IconName::Close)
-                    .on_click(|_, window, _| window.remove_window()),
-            )
+    fn render_telemetry(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        const LABEL: &str = "Send telemetry";
+        setting_row(
+            "telemetry",
+            LABEL,
+            "Crash reports, errors and usage statistics help improve Hermit. \
+             Nothing is sent while this is off.",
+            None,
+            Switch::new("telemetry-switch", LABEL)
+                .checked(preferences::get(cx).telemetry())
+                .on_change(|telemetry, _, cx| {
+                    preferences::update(cx, |preferences| {
+                        preferences.set_telemetry(telemetry);
+                    });
+                }),
+            cx,
+        )
     }
+}
+
+/// A setting: its label and description, with `error` below them when the
+/// last change failed, and its control at the trailing edge. `id` names the
+/// setting, and its error `<id>-error`.
+fn setting_row(
+    id: &'static str,
+    label: &'static str,
+    description: &'static str,
+    error: Option<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    h_flex()
+        .gap_4()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .text_sm()
+                .child(div().text_color(theme.foreground).child(label))
+                .child(div().text_color(theme.muted_foreground).child(description))
+                .when_some(error, |text, error| {
+                    text.child(
+                        div()
+                            .id(SharedString::from(format!("{id}-error")))
+                            .text_color(theme.danger_foreground)
+                            .child(error)
+                            .test_support(),
+                    )
+                }),
+        )
+        .child(control)
 }
 
 impl Render for SettingsView {
@@ -299,9 +368,7 @@ impl Render for SettingsView {
             .bg(surface)
             .shadow(edge)
             .text_color(foreground)
-            .when(draws_title_bar, |view| {
-                view.child(self.render_title_bar(cx))
-            })
+            .when(draws_title_bar, |view| view.child(TitleBar::new(TITLE)))
             .child(
                 h_flex()
                     .flex_1()
@@ -319,18 +386,26 @@ mod tests {
     use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 
     use super::SettingsWindow;
+    use crate::autostart;
     use crate::preferences::{self, Preferences};
 
     fn open_count(cx: &mut TestAppContext) -> usize {
         cx.update(|cx| cx.windows().len())
     }
 
-    /// Opens the settings window, with preferences kept in memory.
+    /// Opens the settings window, with preferences and start at login kept in memory.
     fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
+        open_with(false, cx)
+    }
+
+    /// Opens the settings window, with start at login that fails to change
+    /// when `autostart_fails`.
+    fn open_with(autostart_fails: bool, cx: &mut TestAppContext) -> AnyWindowHandle {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx);
             preferences::init(Preferences::default(), None, cx);
+            autostart::init_for_test(true, autostart_fails, cx);
             super::init(cx);
             super::show(cx);
             cx.global::<SettingsWindow>().handle
@@ -345,9 +420,32 @@ mod tests {
         assert_eq!(open_count(cx), 1);
     }
 
+    fn click(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+    }
+
+    fn checked(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) -> Option<bool> {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).checked()
+        })
+        .unwrap()
+    }
+
     #[gpui_kit::test]
-    fn the_sidebar_selects_telemetry(cx: &mut TestAppContext) {
+    fn the_sidebar_opens_on_general_and_selects_telemetry(cx: &mut TestAppContext) {
         let handle = open(cx);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("general").selected(), Some(true));
+            assert_eq!(window.find("subject").label(), Some("General"));
+        })
+        .unwrap();
+        click(handle, "telemetry", cx);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(window.find("telemetry").label(), Some("Telemetry"));
@@ -358,8 +456,36 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_switch_turns_start_at_login_off_and_on(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        let enabled = |cx: &mut TestAppContext| cx.update(|cx| autostart::is_enabled(cx).unwrap());
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
+
+        click(handle, "start-at-login-switch", cx);
+        assert!(!enabled(cx));
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(false));
+
+        click(handle, "start-at-login-switch", cx);
+        assert!(enabled(cx));
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_change_to_start_at_login_says_so(cx: &mut TestAppContext) {
+        let handle = open_with(true, cx);
+        click(handle, "start-at-login-switch", cx);
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("start-at-login-error").visible());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn the_switch_turns_telemetry_off_and_on(cx: &mut TestAppContext) {
         let handle = open(cx);
+        click(handle, "telemetry", cx);
         let telemetry = |cx: &mut TestAppContext| cx.update(|cx| preferences::get(cx).telemetry());
         let switch_checked = |cx: &mut TestAppContext| {
             cx.update_window(handle, |_, window, cx| {
@@ -385,6 +511,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_switch_follows_changes_made_elsewhere(cx: &mut TestAppContext) {
         let handle = open(cx);
+        click(handle, "telemetry", cx);
         cx.update(|cx| preferences::update(cx, |p| p.set_telemetry(false)));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);

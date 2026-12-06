@@ -52,7 +52,10 @@ Source: "hermit.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app}\hermit.ico"
-Name: "{userstartup}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app}\hermit.ico"; Tasks: startup
+
+[Registry]
+; The value Hermit's own "Start at sign-in" setting turns on and off (src/autostart/windows.rs).
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Hermit"; ValueData: """{app}\hermit.exe"""; Tasks: startup
 
 [Run]
 Filename: "{app}\hermit.exe"; Description: "Start Hermit"; Flags: nowait postinstall
@@ -68,4 +71,15 @@ var
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im hermit.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
+end;
+
+// Hermit may have added itself to the Run key from its settings, which the
+// [Registry] section does not know about, so remove it here.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Hermit');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'Hermit');
+  end;
 end;

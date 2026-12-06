@@ -708,6 +708,7 @@ mod tests {
             crate::preferences::init(Default::default(), None, cx);
             crate::search::usage::init(None, cx);
             crate::calculator::init_with(None, Some(fetch_rates), cx);
+            crate::autostart::init_for_test(false, false, cx);
             crate::settings::init(cx);
         });
         reopen_launcher(cx)

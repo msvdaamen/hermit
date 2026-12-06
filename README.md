@@ -41,6 +41,14 @@ The macOS app isn't notarized and the Windows installer isn't code-signed yet, s
 - **macOS:** Xcode and the Xcode command line tools
 - **Windows:** the MSVC toolchain (Visual Studio Build Tools with the "Desktop development with C++" workload)
 
+### Starting at login
+
+Hermit starts at login the way each platform does it, and reads the setting back from there, so turning it off in the system's own settings shows in Hermit too. Turn it on or off under Start at login in Hermit Settings → General:
+
+- **Linux:** an entry in `~/.config/autostart/dev.hermit.Hermit.desktop` that starts the running executable; turning it off removes it. Desktops list it in their own autostart settings, and an entry they turned off (`Hidden=true`, or GNOME's `X-GNOME-Autostart-enabled=false`) counts as off. The packages install no autostart entry of their own.
+- **macOS:** a launch agent, `~/Library/LaunchAgents/dev.hermit.Hermit.plist`. Hermit refuses to add one while it runs from a read-only volume such as its disk image, or from the copy macOS translocates a quarantined app to, whose paths disappear. On macOS 13 and later, turning Hermit off under Login Items keeps the file but disables it, so Hermit asks `SMAppService` for its status too; only System Settings can turn it back on, so Hermit opens it there.
+- **Windows:** the `Hermit` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which the installer's "Start Hermit when I sign in" option also writes and the uninstaller removes. Turning it off in Task Manager's Startup apps counts as off.
+
 ### Global hotkey
 
 Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it.
@@ -157,6 +165,7 @@ src/
   launcher/      # The launcher window, toggled by the hotkey, and its result list
   settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
   preferences.rs # What the user chose in settings, kept in a JSON file
+  autostart/     # Starting at login: XDG autostart (Linux), launch agent (macOS), Run key (Windows)
   commands.rs    # Hermit's own commands, listed in the launcher beside applications
   search/        # What the launcher searches: the catalog of items and fuzzy ranking
   calculator/    # Answers as you type: arithmetic, units, currencies, time zones and dates
@@ -170,6 +179,7 @@ src/
   single_instance.rs  # Lock file that keeps a second Hermit from starting
   termination.rs # Quits cleanly on SIGTERM and SIGINT
   hotkey/        # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows)
+  desktop_entry.rs # Hermit's .desktop entry for the portal, written when no package installed one (Linux)
   telemetry.rs   # tracing subscriber and Sentry
 assets/
   icon.svg       # App and tray icon (source)

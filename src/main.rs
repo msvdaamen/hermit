@@ -3,9 +3,12 @@
 
 mod apps;
 mod assets;
+mod autostart;
 mod calculator;
 mod commands;
 mod components;
+#[cfg(target_os = "linux")]
+mod desktop_entry;
 mod hotkey;
 mod icon;
 mod icon_set;
@@ -166,6 +169,7 @@ fn main() {
                 Err(error) => tracing::error!("could not show the tray icon: {error:#}"),
             }
 
+            autostart::init(cx);
             let listener = hotkey::listen(
                 cx,
                 |cx| launcher::toggle(launcher::Trigger::Hotkey, cx),
