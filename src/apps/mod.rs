@@ -55,8 +55,8 @@ impl Application {
         &self.keywords
     }
 
-    /// The application's icon, as image files (PNG or SVG) per size, or on
-    /// macOS the app bundle, whose icon the system draws.
+    /// The application's icon, as image files (PNG or SVG) per size, or the
+    /// app bundle (macOS) or shortcut (Windows) whose icon the system draws.
     pub fn icon(&self) -> Option<&IconSet> {
         self.icon.as_ref()
     }
@@ -83,8 +83,8 @@ impl Launch {
     }
 }
 
-/// Draws an icon only the system can draw, such as the app bundle an
-/// [`Application::icon`] names on macOS, as a `pixels` square. `None` when
+/// Draws an icon only the system can draw, such as the app bundle (macOS) or
+/// shortcut (Windows) an [`Application::icon`] names, as a `pixels` square. `None` when
 /// `path` is an ordinary image file.
 ///
 /// Blocks on the system, so call it off the main thread.

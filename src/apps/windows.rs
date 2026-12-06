@@ -1,7 +1,9 @@
 //! Applications from the Start menu's shortcuts (`.lnk` files).
 //!
-//! Names come from the shortcut's file name. Shortcut icons are not read yet,
-//! so results show the generic app icon.
+//! Names come from the shortcut's file name. Icons are the shortcut itself:
+//! Windows draws them when a result is shown (see [`icon`]).
+
+mod icon;
 
 use std::collections::HashSet;
 use std::env;
@@ -12,6 +14,7 @@ use std::process::{Command, Stdio};
 use anyhow::Context as _;
 
 use super::Application;
+use crate::icon_set::IconSet;
 use crate::telemetry::private_path;
 
 #[derive(Default, PartialEq, Eq)]
@@ -39,9 +42,8 @@ pub(super) fn discover() -> Vec<Application> {
         .collect()
 }
 
-/// Every icon here is an image file: none needs drawing by the system.
-pub(super) fn draw_icon(_path: &Path, _pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    None
+pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    icon::draw(path, pixels)
 }
 
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
@@ -88,7 +90,7 @@ fn application(shortcut: &Path) -> Option<Application> {
         name: name.into(),
         description: None,
         keywords: Vec::new(),
-        icon: None,
+        icon: Some(IconSet::single(shortcut.into())),
         launch: super::Launch(Launch {
             shortcut: shortcut.to_owned(),
         }),
