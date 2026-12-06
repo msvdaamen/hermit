@@ -3,6 +3,8 @@
 
 mod apps;
 mod assets;
+#[cfg(target_os = "macos")]
+mod bundle_icon;
 mod calculator;
 mod commands;
 mod components;

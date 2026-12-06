@@ -4,7 +4,8 @@
 //! size) and lets the GPU shrink it, without smoothing. App icons are often
 //! 48 to 512 pixels shown at 24, and come out jagged. Here the file is
 //! rasterized for the display's pixels instead: SVGs rendered at that size,
-//! bitmaps resampled with a smoothing filter.
+//! bitmaps resampled with a smoothing filter, and macOS app bundles drawn by
+//! the system at that size.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -62,6 +63,19 @@ impl Asset for Rasterized {
 }
 
 fn rasterize(request: &Request, svg_renderer: &SvgRenderer) -> anyhow::Result<Arc<RenderImage>> {
+    #[cfg(target_os = "macos")]
+    if request
+        .path
+        .extension()
+        .is_some_and(|extension| extension == "app")
+    {
+        let icon = crate::bundle_icon::render(&request.path, request.pixels)
+            .context("drawing the app's icon")?;
+        return Ok(Arc::new(RenderImage::new(vec![Frame::new(resample(
+            icon.into(),
+            request.pixels,
+        ))])));
+    }
     let bytes = std::fs::read(&request.path).context("reading the image")?;
     let is_svg = request.path.extension().is_some_and(|extension| {
         extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
