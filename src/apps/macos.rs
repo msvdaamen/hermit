@@ -63,9 +63,7 @@ pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
 }
 
 pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    path.extension()
-        .is_some_and(|extension| extension == "app")
-        .then(|| icon::render(path, pixels))
+    icon::draw(path, pixels)
 }
 
 fn application(bundle: &Path) -> Option<Application> {
