@@ -18,6 +18,8 @@ use macos as platform;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
+use std::path::Path;
+
 use gpui_kit::SharedString;
 
 use crate::icon_set::IconSet;
@@ -53,7 +55,8 @@ impl Application {
         &self.keywords
     }
 
-    /// The application's icon, as image files (PNG or SVG) per size.
+    /// The application's icon, as image files (PNG or SVG) per size, or on
+    /// macOS the app bundle, whose icon the system draws.
     pub fn icon(&self) -> Option<&IconSet> {
         self.icon.as_ref()
     }
@@ -78,6 +81,15 @@ impl Launch {
     pub fn placeholder() -> Self {
         Self(platform::Launch::default())
     }
+}
+
+/// Draws an icon only the system can draw, such as the app bundle an
+/// [`Application::icon`] names on macOS, as a `pixels` square. `None` when
+/// `path` is an ordinary image file.
+///
+/// Blocks on the system, so call it off the main thread.
+pub fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    platform::draw_icon(path, pixels)
 }
 
 /// Reads the installed applications, sorted by name. Blocks on the file

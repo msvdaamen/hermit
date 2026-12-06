@@ -1,7 +1,9 @@
 //! Applications from `.app` bundles in the standard application folders.
 //!
-//! Names come from the bundle's file name. Bundle icons (`.icns`) are not read
-//! yet, so results show the generic app icon.
+//! Names come from the bundle's file name. Icons are the bundle itself: macOS
+//! draws them when a result is shown (see [`icon`]).
+
+mod icon;
 
 use std::collections::HashSet;
 use std::env;
@@ -12,6 +14,7 @@ use std::process::{Command, Stdio};
 use anyhow::Context as _;
 
 use super::Application;
+use crate::icon_set::IconSet;
 use crate::telemetry::private_path;
 
 #[derive(Default, PartialEq, Eq)]
@@ -59,6 +62,10 @@ pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
     Ok(())
 }
 
+pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    icon::draw(path, pixels)
+}
+
 fn application(bundle: &Path) -> Option<Application> {
     let name = bundle.file_stem()?.to_str()?.to_owned();
     Some(Application {
@@ -66,7 +73,7 @@ fn application(bundle: &Path) -> Option<Application> {
         name: name.into(),
         description: None,
         keywords: Vec::new(),
-        icon: None,
+        icon: Some(IconSet::single(bundle.into())),
         launch: super::Launch(Launch {
             bundle: bundle.to_owned(),
         }),

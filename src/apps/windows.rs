@@ -39,6 +39,11 @@ pub(super) fn discover() -> Vec<Application> {
         .collect()
 }
 
+/// Every icon here is an image file: none needs drawing by the system.
+pub(super) fn draw_icon(_path: &Path, _pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    None
+}
+
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
     anyhow::ensure!(
         !launch.shortcut.as_os_str().is_empty(),

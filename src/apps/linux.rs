@@ -1,33 +1,23 @@
 //! Applications from `.desktop` entries, as the freedesktop Desktop Entry
 //! specification describes them.
 
+mod icon;
 mod scope;
 
 use std::collections::HashSet;
 use std::env;
 use std::ffi::OsString;
-use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 
 use anyhow::Context as _;
 use freedesktop_desktop_entry::{DesktopEntry, Iter as DesktopEntryPaths, get_languages_from_env};
 use gpui_kit::SharedString;
 
 use super::Application;
-use crate::icon_set::IconSet;
 use crate::telemetry::private_path;
-
-/// The size, in logical pixels, a result row draws an icon at:
-/// `components::result_row::ICON_SIZE` at the default text size.
-const ICON_SIZE: u16 = 24;
-
-/// The display scales icons are looked up for: themes draw an icon separately
-/// for HiDPI (`24x24@2x`), and the row picks the one for its display.
-const DISPLAY_SCALES: [u16; 2] = [1, 2];
 
 /// Terminal emulators that can run a `Terminal=true` app, most preferred first,
 /// with the arguments that come before the command to run.
@@ -59,7 +49,7 @@ pub(super) struct Launch {
 pub(super) fn discover() -> Vec<Application> {
     let locales = get_languages_from_env();
     let desktops = current_desktops();
-    let icons = IconTheme::current(&desktops);
+    let icons = icon::IconTheme::current(&desktops);
     let mut seen = HashSet::new();
 
     DesktopEntryPaths::new(application_dirs().into_iter())
@@ -78,6 +68,10 @@ pub(super) fn discover() -> Vec<Application> {
         .filter(|entry| is_shown(entry, &desktops))
         .filter_map(|entry| application(&entry, &locales, &icons))
         .collect()
+}
+
+pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    icon::draw(path, pixels)
 }
 
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
@@ -171,7 +165,11 @@ fn is_shown(entry: &DesktopEntry, desktops: &[String]) -> bool {
             .is_none_or(|program| find_program(program).is_some())
 }
 
-fn application(entry: &DesktopEntry, locales: &[String], icons: &IconTheme) -> Option<Application> {
+fn application(
+    entry: &DesktopEntry,
+    locales: &[String],
+    icons: &icon::IconTheme,
+) -> Option<Application> {
     let name = entry.name(locales).and_then(|name| trimmed(&name))?;
     let argv = match entry.parse_exec_with_uris(&[], locales) {
         Ok(argv) => argv,
@@ -237,143 +235,6 @@ fn find_program(program: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|dir| dir.join(program))
         .find(|path| is_executable(path))
-}
-
-/// The icon theme the desktop uses, with `hicolor` (every app's fallback)
-/// behind it.
-struct IconTheme {
-    name: String,
-}
-
-impl IconTheme {
-    fn current(desktops: &[String]) -> Self {
-        let name = if desktops.iter().any(|desktop| desktop == "KDE") {
-            // Plasma's default when the user has not picked one.
-            Some(kde_icon_theme().unwrap_or_else(|| "breeze".to_owned()))
-        } else {
-            gnome_icon_theme().or_else(gtk_icon_theme)
-        };
-        Self {
-            name: name.unwrap_or_else(|| "hicolor".to_owned()),
-        }
-    }
-
-    /// Resolves an entry's `Icon` key, a theme icon name or an absolute path,
-    /// to the files to draw it with on each display scale.
-    fn find(&self, icon: &str) -> Option<IconSet> {
-        let path = Path::new(icon);
-        if path.is_absolute() {
-            return path.is_file().then(|| IconSet::single(path.into()));
-        }
-        IconSet::new(DISPLAY_SCALES.into_iter().filter_map(|scale| {
-            let pixels = u32::from(ICON_SIZE * scale);
-            self.find_for_scale(icon, scale, pixels)
-                .map(|file| (pixels, file))
-        }))
-    }
-
-    /// The file to draw `icon` with at `ICON_SIZE` on a display of `scale`,
-    /// `pixels` device pixels wide: the theme's design for that size, unless
-    /// it is a bitmap smaller than that (themes without the size hand back the
-    /// closest one, which can be smaller). Then a larger one, to scale down.
-    fn find_for_scale(&self, icon: &str, scale: u16, pixels: u32) -> Option<Arc<Path>> {
-        let lookup = |size: u16, scale: u16| {
-            freedesktop_icons::lookup(icon)
-                .with_theme(&self.name)
-                .with_size(size)
-                .with_scale(scale)
-                .with_cache()
-                .find()
-        };
-        let designed = lookup(ICON_SIZE, scale);
-        let is_big_enough =
-            |file: &Path| is_vector(file) || bitmap_size(file).is_some_and(|size| size >= pixels);
-        if designed.as_deref().is_some_and(is_big_enough) {
-            return designed.map(Into::into);
-        }
-        let larger = u16::try_from(pixels * 2).unwrap_or(u16::MAX);
-        lookup(larger, 1)
-            .filter(|file| is_big_enough(file))
-            .or(designed)
-            .map(Into::into)
-    }
-}
-
-fn is_vector(file: &Path) -> bool {
-    file.extension().is_some_and(|extension| {
-        extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
-    })
-}
-
-/// The shorter side of a bitmap, read from its header.
-fn bitmap_size(file: &Path) -> Option<u32> {
-    image::image_dimensions(file)
-        .ok()
-        .map(|(width, height)| width.min(height))
-}
-
-/// The icon theme picked in Plasma's settings.
-fn kde_icon_theme() -> Option<String> {
-    let kdeglobals = fs::read_to_string(config_home()?.join("kdeglobals")).ok()?;
-    ini_value(&kdeglobals, "Icons", "Theme")
-}
-
-/// The icon theme in GNOME's settings, which other desktops' settings tools
-/// often set too.
-///
-/// Not `freedesktop_icons::default_theme_gtk`: that returns the theme's
-/// display name (`Breeze Dark`), and lookups need its directory (`breeze-dark`).
-fn gnome_icon_theme() -> Option<String> {
-    let output = Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    icon_theme_from_gsettings(&String::from_utf8_lossy(&output.stdout))
-}
-
-/// Reads the theme out of `gsettings get` output, a quoted string such as
-/// `'breeze-dark'`.
-fn icon_theme_from_gsettings(output: &str) -> Option<String> {
-    trimmed(output.trim().trim_matches('\'')).map(String::from)
-}
-
-/// The icon theme in the GTK settings files, where compositors without a
-/// settings daemon (Sway, Hyprland, niri) keep it.
-fn gtk_icon_theme() -> Option<String> {
-    let config_home = config_home()?;
-    ["gtk-4.0", "gtk-3.0"].into_iter().find_map(|gtk| {
-        let settings = fs::read_to_string(config_home.join(gtk).join("settings.ini")).ok()?;
-        ini_value(&settings, "Settings", "gtk-icon-theme-name")
-    })
-}
-
-fn config_home() -> Option<PathBuf> {
-    non_empty_var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .or_else(|| non_empty_var("HOME").map(|home| PathBuf::from(home).join(".config")))
-}
-
-/// Reads `key` from `[group]` of an INI-style file such as `kdeglobals`.
-fn ini_value(contents: &str, group: &str, key: &str) -> Option<String> {
-    let mut in_group = false;
-    for line in contents.lines().map(str::trim) {
-        if let Some(name) = line
-            .strip_prefix('[')
-            .and_then(|line| line.strip_suffix(']'))
-        {
-            in_group = name == group;
-        } else if in_group
-            && let Some((name, value)) = line.split_once('=')
-            && name.trim() == key
-        {
-            return trimmed(value).map(String::from);
-        }
-    }
-    None
 }
 
 fn non_empty_var(name: &str) -> Option<OsString> {
@@ -442,9 +303,7 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Firefox\nGenericName=Web Browser\n\
              Keywords=Internet;WWW;\nExec=firefox %u\nPath=/tmp\n",
         );
-        let icons = IconTheme {
-            name: "hicolor".to_owned(),
-        };
+        let icons = icon::IconTheme::hicolor();
         let application = application(&entry, &[], &icons).expect("an application");
 
         assert_eq!(application.id().as_ref(), "org.example.App");
@@ -461,9 +320,7 @@ mod tests {
 
     #[test]
     fn skips_entries_without_a_name_or_command() {
-        let icons = IconTheme {
-            name: "hicolor".to_owned(),
-        };
+        let icons = icon::IconTheme::hicolor();
         let nameless = entry("[Desktop Entry]\nType=Application\nName= \nExec=app\n");
         assert!(application(&nameless, &[], &icons).is_none());
         let commandless = entry("[Desktop Entry]\nType=Application\nName=App\n");
@@ -487,33 +344,5 @@ mod tests {
             ])
         );
         assert_eq!(in_terminal(&argv, |_| false), None);
-    }
-
-    #[test]
-    fn reads_the_icon_theme_from_kdeglobals() {
-        let kdeglobals = "[General]\nTheme=ignored\n\n[Icons]\nTheme=Papirus-Dark\n\n[KDE]\n";
-        assert_eq!(
-            ini_value(kdeglobals, "Icons", "Theme").as_deref(),
-            Some("Papirus-Dark")
-        );
-        assert_eq!(ini_value("[General]\nTheme=x\n", "Icons", "Theme"), None);
-    }
-
-    #[test]
-    fn reads_the_icon_theme_from_gtk_settings() {
-        let settings = "[Settings]\ngtk-theme-name=Breeze\ngtk-icon-theme-name = breeze-dark\n";
-        assert_eq!(
-            ini_value(settings, "Settings", "gtk-icon-theme-name").as_deref(),
-            Some("breeze-dark")
-        );
-    }
-
-    #[test]
-    fn keeps_the_directory_name_gsettings_prints() {
-        assert_eq!(
-            icon_theme_from_gsettings("'breeze-dark'\n").as_deref(),
-            Some("breeze-dark")
-        );
-        assert_eq!(icon_theme_from_gsettings("''\n"), None);
     }
 }

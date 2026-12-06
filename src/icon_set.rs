@@ -4,22 +4,26 @@
 //! pixel grid (Papirus has a 24px and a 48px 1Password logo, not one scaled).
 //! Drawing the 48px design at 24px loses that alignment and looks soft, so
 //! a set keeps every size found and each display picks its own.
+//!
+//! On macOS a set holds an app bundle instead, whose icon only the system
+//! can draw: show a set with `crisp_image`, never by reading its
+//! files directly.
 
 use std::path::Path;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconSet {
-    /// Image files and the size in device pixels each was made for, smallest
-    /// first, without repeated files.
+    /// Image files (or an app bundle, see above) and the size in device
+    /// pixels each was made for, smallest first, without repeated files.
     files: Vec<(u32, Arc<Path>)>,
 }
 
 impl IconSet {
     /// A set of one file, drawn at every size.
     #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only Linux reads app icons so far")
+        target_os = "windows",
+        expect(dead_code, reason = "Windows doesn't read app icons yet")
     )]
     pub fn single(file: Arc<Path>) -> Self {
         Self {
@@ -31,7 +35,7 @@ impl IconSet {
     /// Returns `None` when there are none.
     #[cfg_attr(
         all(not(target_os = "linux"), not(test)),
-        expect(dead_code, reason = "only Linux reads app icons so far")
+        expect(dead_code, reason = "only Linux finds icons in sizes")
     )]
     pub fn new(files: impl IntoIterator<Item = (u32, Arc<Path>)>) -> Option<Self> {
         let mut files: Vec<_> = files.into_iter().collect();

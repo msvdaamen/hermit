@@ -4,7 +4,8 @@
 //! size) and lets the GPU shrink it, without smoothing. App icons are often
 //! 48 to 512 pixels shown at 24, and come out jagged. Here the file is
 //! rasterized for the display's pixels instead: SVGs rendered at that size,
-//! bitmaps resampled with a smoothing filter.
+//! bitmaps resampled with a smoothing filter, and app icons only the system
+//! can draw (see `apps::draw_icon`) drawn by it at that size.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use gpui_kit::*;
 use image::imageops::{self, FilterType};
 use image::{Frame, Rgba32FImage};
 
+use crate::apps;
 use crate::icon_set::IconSet;
 
 /// An icon shown as a `size` square, sharp at any display scale: drawn from
@@ -62,6 +64,13 @@ impl Asset for Rasterized {
 }
 
 fn rasterize(request: &Request, svg_renderer: &SvgRenderer) -> anyhow::Result<Arc<RenderImage>> {
+    if let Some(icon) = apps::draw_icon(&request.path, request.pixels) {
+        let icon = icon.context("drawing the app's icon")?;
+        return Ok(Arc::new(RenderImage::new(vec![Frame::new(resample(
+            icon.into(),
+            request.pixels,
+        ))])));
+    }
     let bytes = std::fs::read(&request.path).context("reading the image")?;
     let is_svg = request.path.extension().is_some_and(|extension| {
         extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
