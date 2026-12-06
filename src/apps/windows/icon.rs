@@ -22,9 +22,17 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::HSTRING;
 
+/// Draws the icon of the shortcut at `path` to fit a `pixels` square. `None`
+/// for anything but a shortcut.
+pub(super) fn draw(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
+        .then(|| render(path, pixels))
+}
+
 /// Draws the icon of the file at `path`, usually a shortcut, to fit a
 /// `pixels` square.
-pub(super) fn render(path: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
+fn render(path: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
     let side = i32::try_from(pixels).context("the icon is too large")?;
     // Dropped last, after the shell objects below.
     let _com = Com::start()?;

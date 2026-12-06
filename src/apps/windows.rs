@@ -43,9 +43,7 @@ pub(super) fn discover() -> Vec<Application> {
 }
 
 pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
-        .then(|| icon::render(path, pixels))
+    icon::draw(path, pixels)
 }
 
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
