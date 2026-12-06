@@ -53,8 +53,8 @@ impl Application {
         &self.keywords
     }
 
-    /// The application's icon, as image files (PNG or SVG) per size, or on
-    /// macOS the app bundle, whose icon the system draws.
+    /// The application's icon, as image files (PNG or SVG) per size, or the
+    /// app bundle (macOS) or shortcut (Windows) whose icon the system draws.
     pub fn icon(&self) -> Option<&IconSet> {
         self.icon.as_ref()
     }

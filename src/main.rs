@@ -15,6 +15,8 @@ mod launcher;
 mod preferences;
 mod search;
 mod settings;
+#[cfg(target_os = "windows")]
+mod shortcut_icon;
 mod single_instance;
 mod storage;
 mod telemetry;

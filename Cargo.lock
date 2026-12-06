@@ -3822,6 +3822,7 @@ dependencies = [
  "tracing-subscriber",
  "tray-icon",
  "ureq",
+ "windows 0.62.2",
 ]
 
 [[package]]

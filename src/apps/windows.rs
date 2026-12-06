@@ -1,7 +1,7 @@
 //! Applications from the Start menu's shortcuts (`.lnk` files).
 //!
-//! Names come from the shortcut's file name. Shortcut icons are not read yet,
-//! so results show the generic app icon.
+//! Names come from the shortcut's file name. Icons are the shortcut itself:
+//! Windows draws them when a result is shown (see `crate::shortcut_icon`).
 
 use std::collections::HashSet;
 use std::env;
@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use anyhow::Context as _;
 
 use super::Application;
+use crate::icon_set::IconSet;
 use crate::telemetry::private_path;
 
 #[derive(Default, PartialEq, Eq)]
@@ -83,7 +84,7 @@ fn application(shortcut: &Path) -> Option<Application> {
         name: name.into(),
         description: None,
         keywords: Vec::new(),
-        icon: None,
+        icon: Some(IconSet::single(shortcut.into())),
         launch: super::Launch(Launch {
             shortcut: shortcut.to_owned(),
         }),

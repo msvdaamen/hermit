@@ -17,10 +17,6 @@ pub struct IconSet {
 
 impl IconSet {
     /// A set of one file, drawn at every size.
-    #[cfg_attr(
-        target_os = "windows",
-        expect(dead_code, reason = "Windows doesn't read app icons yet")
-    )]
     pub fn single(file: Arc<Path>) -> Self {
         Self {
             files: vec![(0, file)],
