@@ -43,9 +43,6 @@ SolidCompression=yes
 ; PrepareToInstall stops a running Hermit itself.
 CloseApplications=no
 
-[Tasks]
-Name: "startup"; Description: "Start Hermit when I sign in"
-
 [Files]
 Source: "{#Binary}"; DestDir: "{app}"; DestName: "hermit.exe"; Flags: ignoreversion
 Source: "hermit.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -53,12 +50,9 @@ Source: "hermit.ico"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app}\hermit.ico"
 
-[Registry]
-; The value Hermit's own "Start at sign-in" setting turns on and off (src/autostart/windows.rs).
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Hermit"; ValueData: """{app}\hermit.exe"""; Tasks: startup
-
 [InstallDelete]
-; Earlier installers started Hermit from a Startup folder shortcut; the Run value replaces it.
+; Earlier installers started Hermit from a Startup folder shortcut. Hermit's
+; setup now asks, and adds itself to the Run key (src/autostart/windows.rs).
 Type: files; Name: "{userstartup}\Hermit.lnk"
 
 [Run]
@@ -77,8 +71,8 @@ begin
   Result := '';
 end;
 
-// Hermit may have added itself to the Run key from its settings, which the
-// [Registry] section does not know about, so remove it here.
+// Hermit adds itself to the Run key from its setup or settings, which the
+// installer does not track, so remove it here.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then

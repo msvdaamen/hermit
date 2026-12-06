@@ -61,10 +61,9 @@ Every Linux download installs the same files:
 
 - `/usr/bin/hermit`, the app
 - `/usr/share/applications/dev.hermit.Hermit.desktop`, its entry in your app menu
-- `/etc/xdg/autostart/dev.hermit.Hermit.desktop`, which starts Hermit when you log in
 - `/usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg`, its icon
 
-To start Hermit the first time, log out and back in, or run `hermit`. To stop it starting at login, turn off **Start at login** in Hermit Settings, or turn it off in your desktop's autostart settings (on KDE: System Settings → Autostart).
+To start Hermit the first time, open it from your app menu or run `hermit`. Its setup asks whether to start it when you log in; you can change that later under **Start at login** in Hermit Settings, or in your desktop's autostart settings (on KDE: System Settings → Autostart).
 
 ### What your desktop needs
 
@@ -79,20 +78,20 @@ Hermit runs on Macs with Apple silicon (M1 or newer), on macOS 11 Big Sur or lat
 2. Open Hermit from Applications. Hermit isn't notarized by Apple yet, so macOS blocks it the first time.
 3. Open **System Settings → Privacy & Security**, scroll down to the message about Hermit and click **Open Anyway**, then confirm.
 
-To start Hermit when you log in, turn on **Start at login** in Hermit Settings (type "settings" in the launcher). You can also turn it off under **System Settings → General → Login Items**.
+When Hermit first starts, its setup asks whether to start it when you log in. You can change this later under **Start at login** in Hermit Settings, or in **System Settings → General → Login Items**.
 
 ## Windows
 
 1. Run `Hermit-<version>-windows-x64-setup.exe`. The installer isn't code-signed yet, so SmartScreen warns about it: click **More info → Run anyway**.
-2. Follow the installer. It installs for your account only, so it doesn't need administrator rights. Leave **Start Hermit when I sign in** checked to have it start automatically. You can change this later under **Start at sign-in** in Hermit Settings.
+2. Follow the installer. It installs for your account only, so it doesn't need administrator rights. When it finishes, Hermit starts and its setup asks whether to start it when you sign in. You can change this later under **Start at sign-in** in Hermit Settings.
 
 Hermit installs to `%LOCALAPPDATA%\Programs\Hermit` and adds itself to the Start menu.
 
-If you'd rather not install anything, unpack `Hermit-<version>-windows-x64-portable.zip` anywhere and run `hermit.exe`. The portable version doesn't add a Start menu entry, and starts when you sign in only if you turn that on in its settings. Move its folder and it can no longer start at sign-in; turn the setting off and on again to fix that.
+If you'd rather not install anything, unpack `Hermit-<version>-windows-x64-portable.zip` anywhere and run `hermit.exe`. The portable version doesn't add a Start menu entry, and starts when you sign in only if you choose that in its setup or settings. Move its folder and it can no longer start at sign-in; turn the setting off and on again to fix that.
 
 ## First start
 
-Hermit runs in the background with no window, and shows its icon in the system tray (the notification area). Press the hotkey to open the launcher:
+The first time Hermit starts, it opens a short setup: choose the hotkey, choose whether Hermit starts when you log in, and try the hotkey. Nothing changes until you finish it, apart from the hotkey; close it early and it opens again the next time Hermit starts. After that Hermit runs in the background with no window, and shows its icon in the system tray (the notification area). Press the hotkey to open the launcher:
 
 | Platform | Hotkey |
 | --- | --- |
@@ -120,7 +119,7 @@ A nightly counts as older than the release it leads up to, so installing that re
 
 ## Uninstalling
 
-**Linux:**
+**Linux:** turn off **Start at login** in Hermit Settings first, or delete `~/.config/autostart/dev.hermit.Hermit.desktop` afterwards, so your desktop doesn't try to start Hermit after it's gone.
 
 ```sh
 # Arch Linux, CachyOS, Manjaro
@@ -135,7 +134,6 @@ sudo dnf remove hermit
 # Tarball
 sudo rm /usr/bin/hermit \
   /usr/share/applications/dev.hermit.Hermit.desktop \
-  /etc/xdg/autostart/dev.hermit.Hermit.desktop \
   /usr/share/icons/hicolor/scalable/apps/dev.hermit.Hermit.svg
 ```
 
@@ -145,7 +143,7 @@ sudo rm /usr/bin/hermit \
 
 Uninstalling leaves your settings, and the history of what you opened that Hermit ranks results by, behind. To remove them too, delete:
 
-- **Linux:** `~/.config/hermit` and `~/.local/share/hermit`, and `~/.config/autostart/dev.hermit.Hermit.desktop` if you turned starting at login off
+- **Linux:** `~/.config/hermit` and `~/.local/share/hermit`
 - **macOS:** `~/Library/Application Support/Hermit`
 - **Windows:** `%APPDATA%\Hermit`
 
