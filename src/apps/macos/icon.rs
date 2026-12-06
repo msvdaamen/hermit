@@ -23,7 +23,7 @@ use objc2_foundation::{NSInteger, NSPoint, NSRect, NSSize, NSString};
 /// documents NSWorkspace's icon lookups as safe from any thread (Chromium's
 /// icon loader relies on it too), and the bitmap drawn into belongs to the
 /// calling thread alone.
-pub fn render(bundle: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
+pub(super) fn render(bundle: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
     let path = bundle.to_str().context("the bundle's path is not UTF-8")?;
     let side = NSInteger::try_from(pixels).context("the icon is too large")?;
     // AppKit autoreleases objects it returns; nothing drains them on GPUI's

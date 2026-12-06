@@ -1,7 +1,9 @@
 //! Applications from `.app` bundles in the standard application folders.
 //!
 //! Names come from the bundle's file name. Icons are the bundle itself: macOS
-//! draws them when a result is shown (see `crate::bundle_icon`).
+//! draws them when a result is shown (see [`icon`]).
+
+mod icon;
 
 use std::collections::HashSet;
 use std::env;
@@ -58,6 +60,12 @@ pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
         .with_context(|| format!("opening {}", private_path(&launch.bundle)))?;
     super::reap(child, || ());
     Ok(())
+}
+
+pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    path.extension()
+        .is_some_and(|extension| extension == "app")
+        .then(|| icon::render(path, pixels))
 }
 
 fn application(bundle: &Path) -> Option<Application> {
