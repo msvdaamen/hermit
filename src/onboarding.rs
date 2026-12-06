@@ -16,7 +16,7 @@ use gpui_kit::base::{TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::components::{Button, Keycaps, Switch, TitleBar};
+use crate::components::{Button, ButtonVariant, Keycaps, Switch, TitleBar};
 use crate::hotkey::{self, HotkeyField, Owner, Status};
 use crate::settings::{HOTKEY, HOTKEY_DESCRIPTION, START_AT_LOGIN, START_AT_LOGIN_DESCRIPTION};
 use crate::theme::ActiveTheme;
@@ -429,7 +429,11 @@ impl OnboardingView {
                             cx.listener(move |this, _, window, cx| this.go_to(back, window, cx)),
                         ))
                     })
-                    .child(primary.primary().track_focus(&self.primary)),
+                    .child(
+                        primary
+                            .variant(ButtonVariant::Primary)
+                            .track_focus(&self.primary),
+                    ),
             )
     }
 }

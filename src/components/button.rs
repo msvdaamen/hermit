@@ -10,13 +10,23 @@ use crate::theme::ActiveTheme;
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// A text button in Hermit's look. [`Button::primary`] marks the one
-/// button that commits a step, which Enter usually triggers too.
+/// How much a button stands out from the others around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonVariant {
+    /// An ordinary command, such as Back or Change….
+    #[default]
+    Secondary,
+    /// The one button that commits a step, such as Continue, which Enter
+    /// usually takes too. At most one in a group of buttons.
+    Primary,
+}
+
+/// A text button in Hermit's look, in one of the [`ButtonVariant`]s.
 #[derive(IntoElement)]
 pub struct Button {
     id: ElementId,
     label: SharedString,
-    primary: bool,
+    variant: ButtonVariant,
     focus_handle: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
 }
@@ -26,14 +36,14 @@ impl Button {
         Self {
             id: id.into(),
             label: label.into(),
-            primary: false,
+            variant: ButtonVariant::default(),
             focus_handle: None,
             on_click: None,
         }
     }
 
-    pub fn primary(mut self) -> Self {
-        self.primary = true;
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
         self
     }
 
@@ -56,14 +66,13 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let (fill, fill_hover, text) = if self.primary {
-            (
+        let (fill, fill_hover, text) = match self.variant {
+            ButtonVariant::Secondary => (theme.button, theme.button_hover, theme.foreground),
+            ButtonVariant::Primary => (
                 theme.button_primary,
                 theme.button_primary_hover,
                 theme.button_primary_foreground,
-            )
-        } else {
-            (theme.button, theme.button_hover, theme.foreground)
+            ),
         };
         let focus_ring = theme.focus_ring_around();
 
