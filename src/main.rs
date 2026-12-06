@@ -3,8 +3,6 @@
 
 mod apps;
 mod assets;
-#[cfg(target_os = "macos")]
-mod bundle_icon;
 mod calculator;
 mod commands;
 mod components;
@@ -15,8 +13,6 @@ mod launcher;
 mod preferences;
 mod search;
 mod settings;
-#[cfg(target_os = "windows")]
-mod shortcut_icon;
 mod single_instance;
 mod storage;
 mod telemetry;

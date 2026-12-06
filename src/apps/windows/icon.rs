@@ -24,7 +24,7 @@ use windows::core::HSTRING;
 
 /// Draws the icon of the file at `path`, usually a shortcut, to fit a
 /// `pixels` square.
-pub fn render(path: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
+pub(super) fn render(path: &Path, pixels: u32) -> anyhow::Result<image::RgbaImage> {
     let side = i32::try_from(pixels).context("the icon is too large")?;
     // Dropped last, after the shell objects below.
     let _com = Com::start()?;

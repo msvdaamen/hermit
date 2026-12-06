@@ -80,6 +80,11 @@ pub(super) fn discover() -> Vec<Application> {
         .collect()
 }
 
+/// Every icon here is an image file: none needs drawing by the system.
+pub(super) fn draw_icon(_path: &Path, _pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    None
+}
+
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
     let argv = if launch.terminal {
         in_terminal(&launch.argv, |program| find_program(program).is_some())

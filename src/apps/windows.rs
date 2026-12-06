@@ -1,7 +1,9 @@
 //! Applications from the Start menu's shortcuts (`.lnk` files).
 //!
 //! Names come from the shortcut's file name. Icons are the shortcut itself:
-//! Windows draws them when a result is shown (see `crate::shortcut_icon`).
+//! Windows draws them when a result is shown (see [`icon`]).
+
+mod icon;
 
 use std::collections::HashSet;
 use std::env;
@@ -38,6 +40,12 @@ pub(super) fn discover() -> Vec<Application> {
         // The machine-wide and per-user menus often both hold an app.
         .filter(|application| seen.insert(application.name.to_lowercase()))
         .collect()
+}
+
+pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
+        .then(|| icon::render(path, pixels))
 }
 
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
