@@ -4,7 +4,7 @@ A fast, keyboard-driven launcher for **Linux (Wayland), macOS and Windows**, ins
 
 Raycast is a great productivity tool, but it doesn't run on Linux. Hermit aims to bring the same experience to every platform: press a hotkey, type a few characters, and get things done without reaching for the mouse.
 
-> **Status:** early development. Hermit runs in the background with a tray icon, and a global hotkey toggles the launcher: a translucent, blurred window that fuzzy-searches your installed applications and opens the one you pick. As you type, the results you open often and recently rank first. Everything else listed under [Goals](#goals) is planned, not yet built.
+> **Status:** early development. Hermit runs in the background with a tray icon, and a global hotkey toggles the launcher: a translucent, blurred window that fuzzy-searches your installed applications and opens the one you pick. As you type, the results you open often and recently rank first, and a calculator answers sums, unit and currency conversions, time zones and dates inline. Everything else listed under [Goals](#goals) is planned, not yet built.
 
 ## Goals
 
@@ -65,6 +65,20 @@ Hermit rescans every time the launcher opens, so apps you install or remove show
 
 On Linux, each app Hermit opens gets a systemd scope of its own (`app-hermit-<app id>-<pid>.scope`), as desktops give the apps they start, so stopping Hermit or running out of memory in one app does not take the others down. Where systemd does not manage the session, apps start as before.
 
+### Calculator
+
+Type a calculation and its answer appears above the results; `Enter` or a click copies it and closes the launcher, ready to paste. The calculator answers:
+
+- **Arithmetic and percentages:** `12*7%` (0.84), `200 + 15%` (230), `10% of 200`, `2^64`, `sqrt(2)`.
+- **Units:** `5 km in mi`, `30c to f`, `3 weeks in days`, `5 GB to MB`, `100 km/h to mph`.
+- **Currencies:** `100 usd in eur`, `$20 to gbp`, using the European Central Bank's daily reference rates (about 30 currencies). Hermit fetches them from the bank the first time you convert money, and again when they are more than six hours old, and keeps the last ones in your cache directory (`~/.cache/hermit/exchange-rates.json` on Linux) so conversions work offline. The request carries nothing about what you typed.
+- **Time zones:** `time in tokyo`, `now in london`, `london time`, `3pm in new york`, `9:30 london to pst`. Places are cities from the time zone database, common abbreviations (`EST`, `CET`, `JST`) and some countries. After `time in`, `now in` or a time of day (`3pm in`), a typo or two (`londen`, `parijs`) or the start of a name only one place has (`los ang`) is enough.
+- **Dates:** `tomorrow`, `next friday`, `monday in 3 weeks`, `10 days ago`, `2 weeks from friday`.
+
+Arithmetic and conversions are worked out by [fend](https://github.com/printfn/fend). A query needs a digit and an operator or a word such as `in`, `to` or `of` before it counts as a calculation, so searching for `7zip` or `Office 2019` finds the app instead.
+
+### Commands
+
 Beside applications, the launcher lists Hermit's own commands. The first is **Hermit Settings** (found by typing "settings" or "preferences"), which opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
 ### Tray icon
@@ -84,7 +98,7 @@ Only one Hermit runs at a time: starting it again while it is running just exits
 
 ### Telemetry
 
-Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
+Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
 
 About the machine, Hermit sends the app version, OS and version, and CPU architecture; it does not send the host name or IP address. File paths in log lines and crash reports show the home directory as `~`, so user names are not sent.
 
@@ -145,8 +159,9 @@ src/
   preferences.rs # What the user chose in settings, kept in a JSON file
   commands.rs    # Hermit's own commands, listed in the launcher beside applications
   search/        # What the launcher searches: the catalog of items and fuzzy ranking
+  calculator/    # Answers as you type: arithmetic, units, currencies, time zones and dates
   apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
-  components/    # The launcher's search field and result rows, and icons drawn at their exact size
+  components/    # The launcher's search field, result rows and answer, and icons drawn at their exact size
   icon_set.rs    # An icon in each size its theme draws it at, so every display gets its own
   assets.rs      # Embedded icons: gpui-kit's set plus the extra Lucide icons Hermit uses
   theme.rs       # Colors, radii and other look-and-feel tokens

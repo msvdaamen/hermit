@@ -3,6 +3,7 @@
 
 mod apps;
 mod assets;
+mod calculator;
 mod commands;
 mod components;
 mod hotkey;
@@ -147,6 +148,7 @@ fn main() {
             });
             theme::init(cx);
             search::init(cx);
+            calculator::init(cx);
             launcher::init(cx);
             settings::init(cx);
 
