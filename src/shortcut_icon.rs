@@ -123,7 +123,7 @@ impl Bitmap {
             rows
         };
         anyhow::ensure!(rows == height, "reading the icon's pixels");
-        Ok(straighten(&bgra, width as u32, height as u32))
+        straighten(&bgra, width as u32, height as u32)
     }
 }
 
@@ -137,12 +137,18 @@ impl Drop for Bitmap {
 /// Turns the shell's premultiplied BGRA pixels into straight RGBA.
 ///
 /// Old icons without an alpha channel come back with every alpha at zero;
-/// those are opaque, not invisible.
-fn straighten(bgra: &[u8], width: u32, height: u32) -> image::RgbaImage {
-    let has_alpha = bgra.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
+/// those are opaque, not invisible. An image with nothing in it at all is an
+/// error, so the result shows its fallback symbol rather than a black square.
+fn straighten(bgra: &[u8], width: u32, height: u32) -> anyhow::Result<image::RgbaImage> {
+    let (pixels, _) = bgra.as_chunks::<4>();
+    let has_alpha = pixels.iter().any(|pixel| pixel[3] != 0);
+    anyhow::ensure!(
+        has_alpha || pixels.iter().any(|pixel| pixel[..3] != [0, 0, 0]),
+        "the icon is blank"
+    );
     let mut image = image::RgbaImage::new(width, height);
     let (out, _) = image.as_chunks_mut::<4>();
-    for (out, pixel) in out.iter_mut().zip(bgra.as_chunks::<4>().0) {
+    for (out, pixel) in out.iter_mut().zip(pixels) {
         let [blue, green, red, alpha] = *pixel;
         if !has_alpha {
             *out = [red, green, blue, 255];
@@ -158,18 +164,39 @@ fn straighten(bgra: &[u8], width: u32, height: u32) -> image::RgbaImage {
         };
         *out = [straight(red), straight(green), straight(blue), alpha];
     }
-    image
+    Ok(image)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use std::path::PathBuf;
+
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::Interface as _;
+
+    fn explorer() -> PathBuf {
+        let windows = std::env::var_os("SystemRoot").expect("SystemRoot is set");
+        Path::new(&windows).join("explorer.exe")
+    }
+
+    /// Saves a shortcut to `target` at `path`, as installers do.
+    fn create_shortcut(path: &Path, target: &Path) -> windows::core::Result<()> {
+        let _com = Com::start().expect("COM starts");
+        // SAFETY: plain calls on live COM objects, with valid wide strings.
+        unsafe {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(target))?;
+            link.cast::<IPersistFile>()?
+                .Save(&HSTRING::from(path), true)
+        }
+    }
+
     #[test]
     fn draws_a_program_icon_at_the_size_asked_for() {
-        let windows = std::env::var_os("SystemRoot").expect("SystemRoot is set");
-        let explorer = Path::new(&windows).join("explorer.exe");
-        let icon = render(&explorer, 48).expect("the icon draws");
+        let icon = render(&explorer(), 48).expect("the icon draws");
         assert_eq!(icon.dimensions(), (48, 48));
         assert!(
             icon.pixels().any(|pixel| pixel[3] == 255),
@@ -178,10 +205,26 @@ mod tests {
     }
 
     #[test]
+    fn draws_a_shortcut_as_its_target_without_the_arrow() {
+        let shortcut = std::env::temp_dir().join(format!("hermit-test-{}.lnk", std::process::id()));
+        create_shortcut(&shortcut, &explorer()).expect("the shortcut saves");
+        let drawn = render(&shortcut, 48);
+        let _ = std::fs::remove_file(&shortcut);
+
+        // Start shows a shortcut's icon without the arrow Explorer adds.
+        let drawn = drawn.expect("the shortcut's icon draws");
+        let target = render(&explorer(), 48).expect("the program's icon draws");
+        assert!(
+            drawn == target,
+            "the shortcut's icon differs from its target's"
+        );
+    }
+
+    #[test]
     fn unpremultiplies_and_swaps_to_rgba() {
         // Half-transparent red, then fully transparent.
         let bgra = [0, 0, 128, 128, 0, 0, 0, 0];
-        let image = straighten(&bgra, 2, 1);
+        let image = straighten(&bgra, 2, 1).unwrap();
         assert_eq!(image.get_pixel(0, 0).0, [255, 0, 0, 128]);
         assert_eq!(image.get_pixel(1, 0).0, [0, 0, 0, 0]);
     }
@@ -189,8 +232,13 @@ mod tests {
     #[test]
     fn treats_an_icon_without_alpha_as_opaque() {
         let bgra = [10, 20, 30, 0, 40, 50, 60, 0];
-        let image = straighten(&bgra, 2, 1);
+        let image = straighten(&bgra, 2, 1).unwrap();
         assert_eq!(image.get_pixel(0, 0).0, [30, 20, 10, 255]);
         assert_eq!(image.get_pixel(1, 0).0, [60, 50, 40, 255]);
+    }
+
+    #[test]
+    fn an_empty_icon_is_an_error() {
+        assert!(straighten(&[0; 8], 2, 1).is_err());
     }
 }
