@@ -78,7 +78,7 @@ jobs:
           # last nightly, as a merge that only touches docs doesn't need one.
           previous=$(release previous "$version")
           if [[ "$EVENT" == schedule && -n "$previous" ]] \
-            && git diff --quiet "$previous" HEAD -- src crates ':!crates/release' assets Cargo.toml \
+            && git diff --quiet "$previous" HEAD -- crates ':!crates/release' assets Cargo.toml \
               Cargo.lock packaging .github/workflows/release.yml
           then
             echo "Nothing to build: the code is as it was in $previous."

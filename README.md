@@ -165,16 +165,17 @@ The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Act
 
 ## Project structure
 
-Hermit is a Cargo workspace. Each part of the app is a crate of its own in `crates/`, so what it shows the others is only what it declares `pub`, and what it may use is only what its `Cargo.toml` lists. The app itself, at the root, starts the parts and ties them together.
+Hermit is a Cargo workspace. Each part of the app is a crate of its own in `crates/`, so what it shows the others is only what it declares `pub`, and what it may use is only what its `Cargo.toml` lists. The app itself, `crates/hermit`, starts the parts and ties them together; `cargo run` and `cargo build` at the root build it.
 
 ```
-src/               # The app (the `hermit` binary)
-  main.rs          # Starts every part, and gives the launcher its result providers
-  commands.rs      # Hermit's own commands, listed in the launcher beside applications
-  single_instance.rs  # Lock file that keeps a second Hermit from starting
-  termination.rs   # Quits cleanly on SIGTERM and SIGINT
-  tests.rs         # The parts working together: launcher, catalog, calculator, commands
+Cargo.toml         # The workspace: its crates, and every dependency's version
 crates/
+  hermit/          # The app (the `hermit` binary)
+    src/main.rs        # Starts every part, and gives the launcher its result providers
+    src/commands.rs    # Hermit's own commands, listed in the launcher beside applications
+    src/single_instance.rs  # Lock file that keeps a second Hermit from starting
+    src/termination.rs # Quits cleanly on SIGTERM and SIGINT
+    src/tests.rs       # The parts working together: launcher, catalog, calculator, commands
   launcher/        # The launcher window, toggled by the hotkey, and its result list
   results/         # What the launcher lists, and how a feature adds to it (`ResultProvider`)
   search/          # A result provider: the catalog of apps and commands, fuzzy ranking, usage history
@@ -202,12 +203,12 @@ packaging/
 
 Crates depend downwards only:
 
-- **The app** uses every crate, and is the only place two features meet.
+- **The app** (`hermit`) uses every crate, and is the only place two features meet.
 - **Windows and features** (`launcher`, `search`, `calculator`, `settings`, `onboarding`) do not use one another. The launcher lists what `search` and `calculator` find without knowing either: all three know only `results`.
 - **Services** (`hotkey`, `autostart`, `preferences`, `apps`, `tray`) are used by the windows and features above them.
 - **Foundations** (`ui`, `core`, `telemetry`) are used by anything, and use nothing above them.
 
-To list something new in the launcher, add a crate that implements `hermit_results::ResultProvider`, and add it to `result_providers` in `src/main.rs`.
+To list something new in the launcher, add a crate that implements `hermit_results::ResultProvider`, and add it to `result_providers` in `crates/hermit/src/main.rs`.
 
 ## Contributing
 

@@ -20,16 +20,16 @@ title workflow checks titles with `cargo run -q -p hermit-release -- check-title
 ## Versions
 
 The version comes from the release's git tag, not from `Cargo.toml`, whose version stays `0.0.0`.
-The release workflow sets `HERMIT_VERSION` at build time, which `crate::VERSION` reads. Don't bump
-`Cargo.toml`'s version.
+The release workflow sets `HERMIT_VERSION` at build time, which the app's `VERSION`
+(`crates/hermit/src/main.rs`) reads. Don't bump `Cargo.toml`'s version.
 
 ## Crates
 
-Hermit is a workspace: the app at the root, and one crate per part of it in `crates/` (README.md
-lists them, and which may use which). Keep it that way when adding code:
+Hermit is a workspace of the crates in `crates/`: the app, `crates/hermit`, and one crate per part
+of it (README.md lists them, and which may use which). Keep it that way when adding code:
 
 - A feature never depends on another feature or on a window. When two must meet, the app
-  (`src/main.rs`) passes one to the other: commands are given to `search`, result providers to the
+  (`crates/hermit/src/main.rs`) passes one to the other: commands are given to `search`, result providers to the
   launcher.
 - Something new in the launcher's list is a `hermit_results::ResultProvider`, not a change to the
   launcher.

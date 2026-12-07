@@ -1,12 +1,9 @@
-[package]
-name = "hermit"
-description = "The app: starts every part of Hermit and ties them together"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-
 [workspace]
 members = ["crates/*"]
+# `cargo run` and `cargo build` at the root are about the app, `crates/hermit`.
+default-members = ["crates/hermit"]
+# A workspace without a package of its own does not take this from the edition.
+resolver = "3"
 
 [workspace.package]
 # The version comes from the release's git tag (see .github/workflows/release.yml),
@@ -24,7 +21,8 @@ codegen-units = 1
 
 [workspace.dependencies]
 # Hermit's own crates, each one part of the app behind its own public
-# interface. README.md says what each is for and which may use which.
+# interface; `crates/hermit` is the app that puts them together. README.md
+# says what each is for and which may use which.
 hermit-apps = { path = "crates/apps" }
 hermit-autostart = { path = "crates/autostart" }
 hermit-calculator = { path = "crates/calculator" }
@@ -80,39 +78,3 @@ async-signal = "0.2.14"
 # macOS and Windows
 global-hotkey = "0.10.0"
 tray-icon = "0.27"
-
-[dependencies]
-hermit-autostart.workspace = true
-hermit-calculator.workspace = true
-hermit-core.workspace = true
-hermit-hotkey.workspace = true
-hermit-launcher.workspace = true
-hermit-onboarding.workspace = true
-hermit-preferences.workspace = true
-hermit-results.workspace = true
-hermit-search.workspace = true
-hermit-settings.workspace = true
-hermit-telemetry.workspace = true
-hermit-tray.workspace = true
-hermit-ui.workspace = true
-
-anyhow.workspace = true
-dotenvy.workspace = true
-gpui-kit.workspace = true
-tracing.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-async-signal.workspace = true
-futures.workspace = true
-
-[dev-dependencies]
-hermit-apps = { workspace = true, features = ["test-support"] }
-hermit-autostart = { workspace = true, features = ["test-support"] }
-hermit-calculator = { workspace = true, features = ["test-support"] }
-hermit-hotkey = { workspace = true, features = ["test-support"] }
-hermit-launcher = { workspace = true, features = ["test-support"] }
-hermit-search = { workspace = true, features = ["test-support"] }
-gpui-kit = { workspace = true, features = ["test-support"] }
