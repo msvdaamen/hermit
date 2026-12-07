@@ -41,6 +41,10 @@ struct TelemetryPreference {
 
 impl Global for TelemetryPreference {}
 
+/// What the launcher's empty search field says [`result_providers`] find.
+/// The calculator goes unsaid: people find it by typing a sum.
+const SEARCH_PLACEHOLDER: &str = "Search apps and commands…";
+
 /// What the launcher lists, in this order: the calculator's answer above
 /// the catalog's applications and commands.
 fn result_providers() -> [Rc<dyn ResultProvider>; 2] {
@@ -142,7 +146,7 @@ fn main() {
             ui::theme::init(cx);
             search::init(commands::ALL.iter().copied(), cx);
             calculator::init(cx);
-            launcher::init(result_providers(), cx);
+            launcher::init(SEARCH_PLACEHOLDER, result_providers(), cx);
             settings::init(cx);
             onboarding::init(cx);
 

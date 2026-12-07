@@ -1,7 +1,8 @@
 [workspace]
-members = ["crates/*"]
-# `cargo run` and `cargo build` at the root are about the app, `crates/hermit`.
-default-members = ["crates/hermit"]
+members = ["crates/*", "tools/*"]
+# What `cargo build`, `cargo test` and `cargo clippy` cover at the root, and
+# where `cargo run` finds the one binary to run: Hermit, without its tools.
+default-members = ["crates/*"]
 # A workspace without a package of its own does not take this from the edition.
 resolver = "3"
 

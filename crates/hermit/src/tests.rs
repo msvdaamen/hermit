@@ -73,7 +73,7 @@ fn open_launcher_with(cx: &mut TestAppContext, catalog: Catalog) -> AnyWindowHan
         cx.set_global(catalog);
         usage::init(None, cx);
         hermit_calculator::init_with(None, Some(fetch_rates), cx);
-        hermit_launcher::init(crate::result_providers(), cx);
+        hermit_launcher::init(crate::SEARCH_PLACEHOLDER, crate::result_providers(), cx);
         hermit_autostart::init_for_test(false, false, cx);
         hermit_hotkey::init_for_test(Vec::new(), cx);
         hermit_settings::init(cx);
@@ -106,6 +106,8 @@ fn typing_finds_apps_and_commands(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert_eq!(rows(window), ["Files", "Firefox", "Hermit Settings"]);
         assert_eq!(selected(window).as_deref(), Some("Files"));
+        // Each section's header says what kind its rows are.
+        assert!(window.find_all("kind").is_empty());
     })
     .unwrap();
 
@@ -115,6 +117,19 @@ fn typing_finds_apps_and_commands(cx: &mut TestAppContext) {
         assert_eq!(selected(window).as_deref(), Some("Firefox"));
     })
     .unwrap();
+
+    // Matches of every kind share one list, so each row names its own.
+    act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+    act(cx, handle, |window, cx| window.input("i", cx)).unwrap();
+    cx.update_window(handle, |_, window, _| {
+        let listed = rows(window);
+        assert!(listed.contains(&"Files".to_owned()), "{listed:?}");
+        assert!(listed.contains(&"Hermit Settings".to_owned()), "{listed:?}");
+        assert_eq!(window.find_all("kind").len(), listed.len());
+    })
+    .unwrap();
+    act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+    act(cx, handle, |window, cx| window.input("fire", cx)).unwrap();
 
     act(cx, handle, |window, cx| window.input("zzz", cx)).unwrap();
     cx.update_window(handle, |_, window, _| {

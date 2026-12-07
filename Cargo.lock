@@ -4000,7 +4000,6 @@ name = "hermit-telemetry"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "gpui-kit",
  "sentry",
  "tracing",
  "tracing-subscriber",

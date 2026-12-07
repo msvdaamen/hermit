@@ -69,7 +69,7 @@ impl Telemetry {
     }
 
     /// Ends the session, sends pending telemetry and stops sending. Waits at most
-    /// [`SHUTDOWN_TIMEOUT`]; later calls do nothing.
+    /// `SHUTDOWN_TIMEOUT`; later calls do nothing.
     pub fn shutdown(&mut self) {
         let Some(client) = self.client.take() else {
             return;

@@ -30,7 +30,7 @@ const NIGHTLIES_KEPT: usize = 100;
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, args)) = args.split_first() else {
-        bail!("no command given; see crates/release/src/main.rs");
+        bail!("no command given; see tools/release/src/main.rs");
     };
 
     match command.as_str() {
@@ -68,7 +68,7 @@ fn main() -> anyhow::Result<()> {
             changelog::parse_title(&args.join(" "))?;
         }
         "generate" => generate(args)?,
-        _ => bail!("unknown command {command:?}; see crates/release/src/main.rs"),
+        _ => bail!("unknown command {command:?}; see tools/release/src/main.rs"),
     }
     Ok(())
 }

@@ -78,6 +78,11 @@ jobs:
           cache-on-failure: true
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The run above builds every crate with its `test-support` feature on,
+      # because the tests ask for it. This one builds them as a release does,
+      # so code that leans on a test helper fails here and not in a nightly.
+      - name: Run clippy as released
+        run: cargo clippy --workspace --locked -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})

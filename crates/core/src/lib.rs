@@ -1,5 +1,5 @@
 //! What every part of Hermit shares: its app id, where it keeps its
-//! [files](storage), and on Linux its [desktop entry](desktop_entry).
+//! [files](storage), and on Linux its desktop entry (`desktop_entry`).
 
 #[cfg(target_os = "linux")]
 pub mod desktop_entry;

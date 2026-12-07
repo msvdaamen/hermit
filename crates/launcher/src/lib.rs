@@ -114,8 +114,20 @@ struct Providers(Rc<[Rc<dyn ResultProvider>]>);
 
 impl Global for Providers {}
 
+/// What the empty search field says can be searched for.
+struct Placeholder(SharedString);
+
+impl Global for Placeholder {}
+
 /// Sets up the launcher to list the results of `providers`, in that order.
-pub fn init(providers: impl IntoIterator<Item = Rc<dyn ResultProvider>>, cx: &mut App) {
+/// `placeholder` is what the search field shows while it is empty: it names
+/// what those providers find, as in "Search apps and commands…".
+pub fn init(
+    placeholder: impl Into<SharedString>,
+    providers: impl IntoIterator<Item = Rc<dyn ResultProvider>>,
+    cx: &mut App,
+) {
+    cx.set_global(Placeholder(placeholder.into()));
     cx.set_global(Providers(providers.into_iter().collect()));
     cx.set_global(LauncherWindow {
         handle: None,
@@ -302,7 +314,8 @@ impl LauncherView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The launcher opens ready to type into. Nothing else in it takes focus, so
         // clicking elsewhere in the window leaves the search field focused.
-        let query = CommandInput::new_state("Search apps and commands…", window, cx);
+        let placeholder = cx.global::<Placeholder>().0.clone();
+        let query = CommandInput::new_state(placeholder, window, cx);
         window.focus(&query.focus_handle(cx), cx);
 
         window.set_client_corner_radii(Corners::all(cx.theme().window_radius));
@@ -760,7 +773,11 @@ mod tests {
             gpui_kit::init(cx);
             hermit_ui::theme::init(cx);
             cx.set_global(notebook);
-            super::init([Rc::new(notes) as Rc<dyn ResultProvider>], cx);
+            super::init(
+                "Search notes…",
+                [Rc::new(notes) as Rc<dyn ResultProvider>],
+                cx,
+            );
             super::open_for_test(cx)
         });
         (handle, confirmed)
@@ -793,6 +810,18 @@ mod tests {
         cx.update_window(handle, |_, window, cx| action(window, cx))?;
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+    }
+
+    #[gpui_kit::test]
+    fn the_empty_search_field_says_what_the_app_told_it_to(cx: &mut TestAppContext) {
+        let (handle, _) = open_launcher(cx, notebook(&["Files"]));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let fields = window.find_all_by_role(Role::TextInput);
+            assert_eq!(fields.len(), 1);
+            assert_eq!(fields[0].placeholder(), Some("Search notes…"));
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]

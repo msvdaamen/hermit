@@ -1,7 +1,7 @@
 name: PR title
 
 # Pull requests are squashed into one commit titled as they are, and the changelog
-# is made from those titles (see crates/release), so each has to be a Conventional
+# is made from those titles (see tools/release), so each has to be a Conventional
 # Commits title: `feat: search files`, `fix(tray): keep the icon`, `feat!: …` for a
 # breaking change.
 on:

@@ -4,7 +4,7 @@
 //!
 //! Queries are worked out on this computer and never sent anywhere. Only
 //! converting money needs the network, for the day's
-//! [exchange rates](exchange_rates).
+//! exchange rates.
 //!
 //! [`result_provider`] lists the answer in the launcher.
 

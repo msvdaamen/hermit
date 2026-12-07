@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::base::h_flex;
+use gpui_kit::base::{TestSupportExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -89,10 +89,12 @@ impl RenderOnce for ItemContent {
             .when(self.shows_kind, |row| {
                 row.child(
                     div()
+                        .id("kind")
                         .flex_shrink_0()
                         .text_xs()
                         .text_color(muted_foreground)
-                        .child(item.kind().label()),
+                        .child(item.kind().label())
+                        .test_support(),
                 )
             })
     }

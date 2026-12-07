@@ -42,11 +42,15 @@ impl CommandInput {
             caret: theme.foreground,
             ..InputEditorStyle::default()
         };
+        let placeholder = placeholder.into();
         cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder(placeholder);
+            let mut state = InputState::new(window, cx).placeholder(placeholder.clone());
             state.set_editor_style(style);
+            // The placeholder too: it says what can be searched for.
             state.set_accessibility(
-                InputAccessibility::new(Some(Role::TextInput)).with_label(Some("Search".into())),
+                InputAccessibility::new(Some(Role::TextInput))
+                    .with_label(Some("Search".into()))
+                    .with_placeholder(Some(placeholder)),
             );
             state
         })

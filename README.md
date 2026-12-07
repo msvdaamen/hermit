@@ -159,13 +159,13 @@ It runs two ways, both from `main`:
 
 The version comes from the tags. `Cargo.toml`'s version stays `0.0.0`; the workflow sets `HERMIT_VERSION`, which Hermit reports to Sentry (as release `hermit@<version>`, in environment `nightly` for nightlies). A build is tagged only once every installer is built, so a failed one leaves no tag.
 
-Each build's release notes list its changes since the build before it on its channel (the last nightly, or the last release), grouped into breaking changes, new, fixes, performance and other changes. They come from the squashed pull requests' [Conventional Commits](https://www.conventionalcommits.org) titles, which the PR title check enforces (see [AGENTS.md](AGENTS.md)); `crates/release` reads them. Every release also carries `changelog.json`, the changes of every version on its channel so far, which the next build adds to.
+Each build's release notes list its changes since the build before it on its channel (the last nightly, or the last release), grouped into breaking changes, new, fixes, performance and other changes. They come from the squashed pull requests' [Conventional Commits](https://www.conventionalcommits.org) titles, which the PR title check enforces (see [AGENTS.md](AGENTS.md)); `tools/release` reads them. Every release also carries `changelog.json`, the changes of every version on its channel so far, which the next build adds to.
 
 The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Actions → Variables) is compiled into every build as `HERMIT_SENTRY_DSN`, and a build fails without it.
 
 ## Project structure
 
-Hermit is a Cargo workspace. Each part of the app is a crate of its own in `crates/`, so what it shows the others is only what it declares `pub`, and what it may use is only what its `Cargo.toml` lists. The app itself, `crates/hermit`, starts the parts and ties them together; `cargo run` and `cargo build` at the root build it.
+Hermit is a Cargo workspace. Each part of the app is a crate of its own in `crates/`, so what it shows the others is only what it declares `pub`, and what it may use is only what its `Cargo.toml` lists. The app itself, `crates/hermit`, starts the parts and ties them together. At the root, `cargo run` runs it, and `cargo build`, `cargo test` and `cargo clippy` cover every crate in `crates/`; add `--workspace` to include `tools/` too.
 
 ```
 Cargo.toml         # The workspace: its crates, and every dependency's version
@@ -190,6 +190,7 @@ crates/
   ui/              # Hermit's look: theme, shared controls (search field, result rows, buttons, switch, keycaps, title bar) and embedded icons
   core/            # Shared by every part: the app id, Hermit's files, and its .desktop entry (Linux)
   telemetry/       # tracing subscriber and Sentry
+tools/
   release/         # Versions and changelog for the release workflow (`cargo run -p hermit-release`)
 assets/
   icon.svg         # App and tray icon (source)
