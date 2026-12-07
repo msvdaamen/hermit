@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui_kit::{App, ClipboardItem, IntoElement as _, Subscription};
 
-use hermit_results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
-use hermit_telemetry::metrics;
+use hermit_core::telemetry::metrics;
+use hermit_launcher::results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
 
 use super::answer_content::{self, AnswerContent};
 use super::{Answer, ExchangeRates, answer};

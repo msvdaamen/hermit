@@ -15,7 +15,7 @@ use gpui_kit::{App, BorrowAppContext as _, Global};
 use serde::{Deserialize, Serialize};
 
 use hermit_core::storage::{self, Saver};
-use hermit_telemetry::private_path;
+use hermit_core::telemetry::private_path;
 
 use super::ItemId;
 

@@ -5,7 +5,7 @@
 //! 48 to 512 pixels shown at 24, and come out jagged. Here the file is
 //! rasterized for the display's pixels instead: SVGs rendered at that size,
 //! bitmaps resampled with a smoothing filter, and app icons only the system
-//! can draw (see [`hermit_apps::draw_icon`]) drawn by it at that size.
+//! can draw (see [`crate::apps::draw_icon`]) drawn by it at that size.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use gpui_kit::*;
 use image::imageops::{self, FilterType};
 use image::{Frame, Rgba32FImage};
 
-use hermit_apps::IconSet;
+use crate::apps::IconSet;
 
 /// An icon shown as a `size` square, sharp at any display scale: drawn from
 /// the file made for the display's size, rasterized at exactly that size.
@@ -63,7 +63,7 @@ impl Asset for Rasterized {
 }
 
 fn rasterize(request: &Request, svg_renderer: &SvgRenderer) -> anyhow::Result<Arc<RenderImage>> {
-    if let Some(icon) = hermit_apps::draw_icon(&request.path, request.pixels) {
+    if let Some(icon) = crate::apps::draw_icon(&request.path, request.pixels) {
         let icon = icon.context("drawing the app's icon")?;
         return Ok(Arc::new(RenderImage::new(vec![Frame::new(resample(
             icon.into(),

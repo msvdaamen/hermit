@@ -6,8 +6,6 @@
 //! with [`get`], change them with [`update`] and follow changes with
 //! [`observe`].
 
-mod shortcut;
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, BorrowAppContext as _, Global, Subscription};
@@ -15,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use hermit_core::storage::{self, Saver};
 
-pub use shortcut::{ParseShortcutError, RecordError, Shortcut};
+use crate::hotkey::Shortcut;
 
 const FILE_NAME: &str = "settings.json";
 
@@ -185,7 +183,7 @@ mod tests {
     use hermit_core::storage::{TestDir, write_atomically};
 
     use super::{Preferences, contents, load};
-    use crate::Shortcut;
+    use crate::hotkey::Shortcut;
 
     #[test]
     fn a_missing_file_means_the_defaults() {

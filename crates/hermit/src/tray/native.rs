@@ -9,7 +9,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIconBuilder};
 
 use super::TrayAction;
-use crate::icon::RgbaImage;
+use crate::tray::icon::RgbaImage;
 
 /// Must run on the main thread, which owns the platform event loop the icon lives on.
 pub(super) fn spawn(

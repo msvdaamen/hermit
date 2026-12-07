@@ -7,7 +7,8 @@
 //! closing once an entry is confirmed.
 //!
 //! The app gives the launcher its providers, in the order their sections
-//! are listed. Neither side knows the other: both know only this crate.
+//! are listed. The launcher knows none of them: it knows only this module,
+//! which is also all a feature needs of the launcher.
 
 use std::rc::Rc;
 

@@ -23,7 +23,7 @@ use std::path::Path;
 
 use gpui_kit::SharedString;
 
-pub use crate::icon_set::IconSet;
+pub use icon_set::IconSet;
 
 /// An installed application, as the platform describes it.
 pub struct Application {

@@ -3,7 +3,7 @@
 
 use gpui_kit::SharedString;
 
-use hermit_results::{ResultEntry, ResultId, ResultSection};
+use crate::results::{ResultEntry, ResultId, ResultSection};
 
 /// One line of the list.
 pub enum Row {

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use anyhow::Context as _;
 
-use hermit_telemetry::private_path;
+use hermit_core::telemetry::private_path;
 
 /// Held for as long as this process is the running instance.
 #[must_use = "the lock is released when this is dropped"]

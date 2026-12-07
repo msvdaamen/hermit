@@ -3,6 +3,7 @@
 //! later), the history of what the user opened, and the ranking that orders
 //! them for a query. [`result_provider`] lists them in the launcher.
 
+pub mod apps;
 mod catalog;
 mod command;
 mod crisp_image;
@@ -16,7 +17,7 @@ use std::rc::Rc;
 
 use gpui_kit::App;
 
-use hermit_results::ResultProvider;
+use hermit_launcher::results::ResultProvider;
 
 pub use catalog::Catalog;
 pub use command::Command;

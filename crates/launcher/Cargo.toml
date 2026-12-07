@@ -1,6 +1,6 @@
 [package]
 name = "hermit-launcher"
-description = "The launcher window, which lists what its providers answer the query with"
+description = "The launcher window, and how a feature lists its results in it"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -11,8 +11,6 @@ test-support = []
 
 [dependencies]
 hermit-core.workspace = true
-hermit-results.workspace = true
-hermit-telemetry.workspace = true
 hermit-ui.workspace = true
 anyhow.workspace = true
 gpui-kit.workspace = true

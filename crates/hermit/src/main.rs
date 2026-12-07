@@ -6,17 +6,18 @@ mod single_instance;
 mod termination;
 #[cfg(test)]
 mod tests;
+mod tray;
 
 use std::rc::Rc;
 
 use gpui_kit::*;
 
-use hermit_results::ResultProvider;
+use hermit_core::telemetry;
+use hermit_launcher::results::ResultProvider;
+use hermit_settings::{autostart, hotkey, onboarding, preferences};
 use {
-    hermit_autostart as autostart, hermit_calculator as calculator, hermit_hotkey as hotkey,
-    hermit_launcher as launcher, hermit_onboarding as onboarding,
-    hermit_preferences as preferences, hermit_search as search, hermit_settings as settings,
-    hermit_telemetry as telemetry, hermit_tray as tray, hermit_ui as ui,
+    hermit_calculator as calculator, hermit_launcher as launcher, hermit_search as search,
+    hermit_settings as settings, hermit_ui as ui,
 };
 
 /// Hermit's version. The release workflow sets `HERMIT_VERSION` from the release's

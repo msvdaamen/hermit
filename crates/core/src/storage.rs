@@ -11,7 +11,7 @@ use anyhow::Context as _;
 use gpui_kit::{App, AppContext as _, Subscription, Task};
 use serde::de::DeserializeOwned;
 
-use hermit_telemetry::private_path;
+use crate::telemetry::private_path;
 
 /// Hermit's folder in `base`, such as the system's configuration directory,
 /// named by each platform's convention.

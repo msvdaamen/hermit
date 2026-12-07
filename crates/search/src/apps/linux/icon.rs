@@ -10,10 +10,10 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use super::{non_empty_var, trimmed};
-use crate::icon_set::IconSet;
+use crate::apps::IconSet;
 
 /// The size, in logical pixels, a result row draws an icon at:
-/// the search crate's `item_content::ICON_SIZE` at the default text size.
+/// `item_content::ICON_SIZE` at the default text size.
 const ICON_SIZE: u16 = 24;
 
 /// The display scales icons are looked up for: themes draw an icon separately

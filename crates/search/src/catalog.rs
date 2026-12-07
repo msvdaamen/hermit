@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use gpui_kit::*;
 
-use hermit_apps as apps;
-use hermit_telemetry::metrics;
+use crate::apps;
+use hermit_core::telemetry::metrics;
 
 use super::{ItemKind, SearchItem};
 use crate::Command;
@@ -143,7 +143,7 @@ fn scan_applications() -> Vec<Arc<SearchItem>> {
 mod tests {
     use std::sync::Arc;
 
-    use hermit_apps::Launch;
+    use crate::apps::Launch;
 
     use super::Catalog;
     use crate::{ItemAction, ItemId, ItemKind, SearchItem};

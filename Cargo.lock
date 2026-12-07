@@ -3800,22 +3800,17 @@ dependencies = [
  "dotenvy",
  "futures",
  "gpui-kit",
- "hermit-apps",
- "hermit-autostart",
  "hermit-calculator",
  "hermit-core",
- "hermit-hotkey",
  "hermit-launcher",
- "hermit-onboarding",
- "hermit-preferences",
- "hermit-results",
  "hermit-search",
  "hermit-settings",
- "hermit-telemetry",
- "hermit-tray",
  "hermit-ui",
+ "ksni",
+ "png 0.18.1",
  "rustix",
  "tracing",
+ "tray-icon",
 ]
 
 [[package]]
@@ -3823,43 +3818,6 @@ name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
-
-[[package]]
-name = "hermit-apps"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "ashpd",
- "freedesktop-desktop-entry",
- "freedesktop-icons",
- "futures",
- "gpui-kit",
- "hermit-telemetry",
- "image",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "rustix",
- "tracing",
- "windows 0.62.2",
-]
-
-[[package]]
-name = "hermit-autostart"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "dirs 7.0.0",
- "gpui-kit",
- "hermit-core",
- "hermit-telemetry",
- "libc",
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "objc2-service-management",
- "tracing",
- "windows 0.62.2",
-]
 
 [[package]]
 name = "hermit-calculator"
@@ -3870,8 +3828,7 @@ dependencies = [
  "fend-core",
  "gpui-kit",
  "hermit-core",
- "hermit-results",
- "hermit-telemetry",
+ "hermit-launcher",
  "hermit-ui",
  "jiff",
  "serde",
@@ -3886,25 +3843,11 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
- "hermit-telemetry",
+ "sentry",
  "serde",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "hermit-hotkey"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "ashpd",
- "futures",
- "global-hotkey",
- "gpui-kit",
- "hermit-core",
- "hermit-preferences",
- "hermit-ui",
- "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3914,35 +3857,7 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "hermit-core",
- "hermit-results",
- "hermit-telemetry",
  "hermit-ui",
- "tracing",
-]
-
-[[package]]
-name = "hermit-onboarding"
-version = "0.0.0"
-dependencies = [
- "gpui-kit",
- "hermit-autostart",
- "hermit-core",
- "hermit-hotkey",
- "hermit-preferences",
- "hermit-ui",
- "tracing",
-]
-
-[[package]]
-name = "hermit-preferences"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "dirs 7.0.0",
- "gpui-kit",
- "hermit-core",
- "serde",
- "serde_json",
  "tracing",
 ]
 
@@ -3956,67 +3871,51 @@ dependencies = [
 ]
 
 [[package]]
-name = "hermit-results"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "gpui-kit",
-]
-
-[[package]]
 name = "hermit-search"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "ashpd",
  "dirs 7.0.0",
+ "freedesktop-desktop-entry",
+ "freedesktop-icons",
+ "futures",
  "gpui-kit",
- "hermit-apps",
  "hermit-core",
- "hermit-results",
- "hermit-telemetry",
+ "hermit-launcher",
  "hermit-ui",
  "image",
  "nucleo-matcher",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rustix",
  "serde",
  "serde_json",
  "tracing",
+ "windows 0.62.2",
 ]
 
 [[package]]
 name = "hermit-settings"
 version = "0.0.0"
 dependencies = [
- "gpui-kit",
- "hermit-autostart",
- "hermit-core",
- "hermit-hotkey",
- "hermit-preferences",
- "hermit-ui",
- "tracing",
-]
-
-[[package]]
-name = "hermit-telemetry"
-version = "0.0.0"
-dependencies = [
  "anyhow",
- "gpui-kit",
- "sentry",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "hermit-tray"
-version = "0.0.0"
-dependencies = [
- "anyhow",
+ "ashpd",
+ "dirs 7.0.0",
  "futures",
+ "global-hotkey",
  "gpui-kit",
- "ksni",
- "png 0.18.1",
+ "hermit-core",
+ "hermit-ui",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-service-management",
+ "serde",
+ "serde_json",
  "tracing",
- "tray-icon",
+ "windows 0.62.2",
 ]
 
 [[package]]

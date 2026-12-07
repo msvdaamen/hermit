@@ -8,7 +8,7 @@ use ksni::menu::StandardItem;
 use tracing::Instrument as _;
 
 use super::TrayAction;
-use crate::icon::RgbaImage;
+use crate::tray::icon::RgbaImage;
 
 /// The tray item. `ksni` calls into it from its own thread, so it only forwards
 /// actions to the main thread.
