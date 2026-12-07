@@ -11,7 +11,8 @@ test-support = []
 
 [dependencies]
 hermit-core.workspace = true
-hermit-launcher.workspace = true
+hermit-results.workspace = true
+hermit-telemetry.workspace = true
 hermit-ui.workspace = true
 anyhow.workspace = true
 dirs.workspace = true

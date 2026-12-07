@@ -1,12 +1,665 @@
-//! What the user sets up, and the windows where they do it: their
-//! [preferences], the [hotkey] that opens the launcher, [starting at
-//! login](autostart), the settings window ([`show`]) and the [setup
-//! window](onboarding) that opens on the first start.
+//! The settings window, opened by the launcher's "Hermit Settings" command.
+//! An ordinary window, unlike the launcher: it stays open until it is closed.
 
-pub mod autostart;
-pub mod hotkey;
-pub mod onboarding;
-pub mod preferences;
-mod window;
+use gpui_kit::base::{Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
-pub use window::{init, show};
+use hermit_autostart as autostart;
+use hermit_hotkey::{self as hotkey, HotkeyField};
+use hermit_preferences as preferences;
+use hermit_ui::components::{Switch, TitleBar};
+use hermit_ui::theme::ActiveTheme;
+
+actions!(
+    settings,
+    [
+        /// Closes the settings window.
+        Close,
+    ]
+);
+
+const CONTEXT: &str = "Settings";
+
+/// Closes the window, as in other apps.
+#[cfg(target_os = "macos")]
+const CLOSE_KEY: &str = "cmd-w";
+#[cfg(not(target_os = "macos"))]
+const CLOSE_KEY: &str = "ctrl-w";
+
+/// The window's title, shown by the desktop and by the title bar Hermit draws
+/// where the desktop draws none.
+const TITLE: &str = "Hermit Settings";
+
+/// The settings window, if one has been opened. The handle is stale once the
+/// window has been closed; [`show`] handles that.
+struct SettingsWindow {
+    handle: Option<AnyWindowHandle>,
+}
+
+impl Global for SettingsWindow {}
+
+pub fn init(cx: &mut App) {
+    cx.set_global(SettingsWindow { handle: None });
+    cx.bind_keys([KeyBinding::new(CLOSE_KEY, Close, Some(CONTEXT))]);
+}
+
+/// Opens the settings window, or brings it to the front when it is open.
+pub fn show(cx: &mut App) {
+    // `update` fails when the window has closed; the handle is stale then.
+    let is_open = cx.global::<SettingsWindow>().handle.is_some_and(|handle| {
+        handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    });
+    if is_open {
+        return;
+    }
+
+    // Hermit runs in the background (on macOS, without a Dock icon), so its
+    // new window would otherwise open behind the app in front.
+    cx.activate(true);
+    match open_window(window_options(cx), cx, |window, cx| {
+        cx.new(|cx| SettingsView::new(window, cx))
+    }) {
+        Ok((handle, _)) => {
+            tracing::debug!("settings opened");
+            cx.global_mut::<SettingsWindow>().handle = Some(handle);
+        }
+        Err(error) => tracing::error!("could not open the settings window: {error:#}"),
+    }
+}
+
+fn window_options(cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, size(px(640.), px(480.)), cx)),
+        titlebar: Some(TitlebarOptions {
+            title: Some(TITLE.into()),
+            ..TitlebarOptions::default()
+        }),
+        window_min_size: Some(size(px(480.), px(360.))),
+        // Desktops that draw no title bar (GNOME) get the one `SettingsView` draws.
+        window_decorations: Some(WindowDecorations::Server),
+        // The launcher's glass, nearly opaque: see `Theme::surface`.
+        window_background: WindowBackgroundAppearance::Blurred,
+        app_id: Some(hermit_core::APP_ID.to_owned()),
+        ..WindowOptions::default()
+    }
+}
+
+/// A group of settings, listed in the sidebar and shown one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Subject {
+    General,
+    Telemetry,
+}
+
+impl Subject {
+    /// In sidebar order.
+    const ALL: [Self; 2] = [Self::General, Self::Telemetry];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Telemetry => "Telemetry",
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Telemetry => "telemetry",
+        }
+    }
+}
+
+/// Whether Hermit starts at login, as the system last said, and why the
+/// last attempt to read or change it failed.
+struct StartAtLogin {
+    enabled: bool,
+    error: Option<SharedString>,
+}
+
+impl StartAtLogin {
+    fn read(cx: &App) -> Self {
+        match autostart::is_enabled(cx) {
+            Ok(enabled) => Self {
+                enabled,
+                error: None,
+            },
+            Err(error) => {
+                tracing::warn!("could not read whether Hermit starts at login: {error:#}");
+                Self {
+                    enabled: false,
+                    error: Some("Couldn't read this setting.".into()),
+                }
+            }
+        }
+    }
+}
+
+struct SettingsView {
+    focus_handle: FocusHandle,
+    subject: Subject,
+    hotkey: Entity<HotkeyField>,
+    start_at_login: StartAtLogin,
+    _subscriptions: [Subscription; 2],
+}
+
+impl SettingsView {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Focused, so its key bindings work before anything is clicked.
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
+        let view = cx.entity().downgrade();
+        let preferences = preferences::observe(cx, move |cx| {
+            view.update(cx, |_, cx| cx.notify()).ok();
+        });
+        // The system's own settings can change it while this window is in
+        // the background, so read it again when the window comes forward.
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.start_at_login = StartAtLogin::read(cx);
+                cx.notify();
+            }
+        });
+        Self {
+            focus_handle,
+            subject: Subject::General,
+            hotkey: cx.new(|cx| HotkeyField::new(window, cx)),
+            start_at_login: StartAtLogin::read(cx),
+            _subscriptions: [preferences, activation],
+        }
+    }
+
+    fn set_start_at_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        match autostart::set_enabled(enabled, cx) {
+            Ok(()) => self.start_at_login = StartAtLogin::read(cx),
+            Err(error) => {
+                tracing::error!("could not change whether Hermit starts at login: {error:#}");
+                self.start_at_login.error = Some(format!("Couldn't change this: {error:#}").into());
+            }
+        }
+        cx.notify();
+    }
+
+    fn close(&mut self, _: &Close, window: &mut Window, _: &mut Context<Self>) {
+        window.remove_window();
+    }
+
+    fn select(&mut self, subject: Subject, cx: &mut Context<Self>) {
+        if self.subject != subject {
+            self.subject = subject;
+            cx.notify();
+        }
+    }
+
+    /// The subjects, one selected. Up and Down move between them, and Enter or
+    /// Space selects one.
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (foreground, muted_foreground, item_selected, item_hover, radius) = (
+            theme.foreground,
+            theme.muted_foreground,
+            theme.item_selected,
+            theme.item_hover,
+            theme.item_radius,
+        );
+        let focus_ring = theme.focus_ring_inside();
+        let border = theme.border;
+
+        Tabs::new("subjects")
+            .axis(Axis::Vertical)
+            .aria_label("Settings")
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .flex_shrink_0()
+            .w(rems(11.))
+            .h_full()
+            .p_2()
+            .border_r_1()
+            .border_color(border)
+            .children(Subject::ALL.iter().enumerate().map(|(index, &subject)| {
+                let selected = subject == self.subject;
+                Tab::new(subject.id())
+                    .selected(selected)
+                    .accessibility_label(subject.title())
+                    .set_position(index + 1, Subject::ALL.len())
+                    .justify_start()
+                    .h(rems(2.))
+                    .px_2()
+                    .rounded(radius)
+                    .text_sm()
+                    .text_color(muted_foreground)
+                    .hover(move |style| style.bg(item_hover))
+                    .styles(|styles| {
+                        styles.selected(|style| style.bg(item_selected).text_color(foreground))
+                    })
+                    .focus_visible({
+                        let focus_ring = focus_ring.clone();
+                        move |style| style.shadow(focus_ring)
+                    })
+                    .child(subject.title())
+                    .on_click(cx.listener(move |this, _, _, cx| this.select(subject, cx)))
+            }))
+    }
+
+    fn render_subject(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.subject {
+            Subject::General => self.render_general(cx).into_any_element(),
+            Subject::Telemetry => self.render_telemetry(cx).into_any_element(),
+        };
+        let foreground = cx.theme().foreground;
+        v_flex()
+            .id("subject")
+            .role(Role::TabPanel)
+            .aria_label(self.subject.title())
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .gap_4()
+            .px_6()
+            .py_5()
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(foreground)
+                    .child(self.subject.title()),
+            )
+            .child(content)
+            .test_support()
+    }
+
+    fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let start_at_login = &self.start_at_login;
+        let view = cx.entity().downgrade();
+        v_flex()
+            .gap_6()
+            .child(setting_row(
+                "hotkey",
+                hotkey::LABEL,
+                hotkey::DESCRIPTION,
+                None,
+                self.hotkey.clone(),
+                cx,
+            ))
+            .child(setting_row(
+                "start-at-login",
+                autostart::LABEL,
+                autostart::DESCRIPTION,
+                start_at_login.error.clone(),
+                Switch::new("start-at-login-switch", autostart::LABEL)
+                    .checked(start_at_login.enabled)
+                    .on_change(move |enabled, _, cx| {
+                        view.update(cx, |this, cx| this.set_start_at_login(enabled, cx))
+                            .ok();
+                    }),
+                cx,
+            ))
+    }
+
+    fn render_telemetry(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        const LABEL: &str = "Send telemetry";
+        setting_row(
+            "telemetry",
+            LABEL,
+            "Crash reports, errors and usage statistics help improve Hermit. \
+             Nothing is sent while this is off.",
+            None,
+            Switch::new("telemetry-switch", LABEL)
+                .checked(preferences::get(cx).telemetry())
+                .on_change(|telemetry, _, cx| {
+                    preferences::update(cx, |preferences| {
+                        preferences.set_telemetry(telemetry);
+                    });
+                }),
+            cx,
+        )
+    }
+}
+
+/// A setting: its label and description, with `error` below them when the
+/// last change failed, and its control at the trailing edge. `id` names the
+/// setting, and its error `<id>-error`.
+fn setting_row(
+    id: &'static str,
+    label: &'static str,
+    description: &'static str,
+    error: Option<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    h_flex()
+        .gap_4()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .text_sm()
+                .child(div().text_color(theme.foreground).child(label))
+                .child(div().text_color(theme.muted_foreground).child(description))
+                .when_some(error, |text, error| {
+                    text.child(
+                        div()
+                            .id(SharedString::from(format!("{id}-error")))
+                            .text_color(theme.danger_foreground)
+                            .child(error)
+                            .test_support(),
+                    )
+                }),
+        )
+        .child(control)
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let draws_title_bar = matches!(window.window_decorations(), Decorations::Client { .. });
+        let theme = cx.theme();
+        let (surface, edge, foreground) = (theme.surface, theme.glass_edge(), theme.foreground);
+        v_flex()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::close))
+            .size_full()
+            .bg(surface)
+            .shadow(edge)
+            .text_color(foreground)
+            .when(draws_title_bar, |view| view.child(TitleBar::new(TITLE)))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .child(self.render_sidebar(cx))
+                    .child(self.render_subject(cx)),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
+
+    use hermit_autostart as autostart;
+    use hermit_hotkey::{self as hotkey, Shortcut, Status};
+    use hermit_preferences::{self as preferences, Preferences};
+
+    use super::SettingsWindow;
+
+    fn open_count(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| cx.windows().len())
+    }
+
+    /// Opens the settings window, with preferences and start at login kept in memory.
+    fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
+        open_with(&[], false, cx)
+    }
+
+    /// Opens the settings window, with a hotkey that refuses the shortcuts in
+    /// `taken`, and start at login that fails to change when `autostart_fails`.
+    fn open_with(
+        taken: &[&str],
+        autostart_fails: bool,
+        cx: &mut TestAppContext,
+    ) -> AnyWindowHandle {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            hermit_ui::theme::init(cx);
+            preferences::init(Preferences::default(), None, cx);
+            autostart::init_for_test(true, autostart_fails, cx);
+            let taken = taken.iter().map(|text| text.parse().unwrap()).collect();
+            hotkey::init_for_test(taken, cx);
+            super::init(cx);
+            super::show(cx);
+            cx.global::<SettingsWindow>().handle
+        })
+        .expect("settings opened")
+    }
+
+    #[gpui_kit::test]
+    fn showing_twice_keeps_one_window(cx: &mut TestAppContext) {
+        open(cx);
+        cx.update(super::show);
+        assert_eq!(open_count(cx), 1);
+    }
+
+    fn click(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+    }
+
+    fn press(handle: AnyWindowHandle, key: &str, cx: &mut TestAppContext) {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(key, cx);
+        })
+        .unwrap();
+    }
+
+    fn checked(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) -> Option<bool> {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).checked()
+        })
+        .unwrap()
+    }
+
+    fn label(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) -> String {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).label().unwrap_or_default().to_owned()
+        })
+        .unwrap()
+    }
+
+    #[gpui_kit::test]
+    fn the_sidebar_opens_on_general_and_selects_telemetry(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("general").selected(), Some(true));
+            assert_eq!(window.find("subject").label(), Some("General"));
+        })
+        .unwrap();
+        click(handle, "telemetry", cx);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("telemetry").label(), Some("Telemetry"));
+            assert_eq!(window.find("telemetry").selected(), Some(true));
+            assert_eq!(window.find("subject").label(), Some("Telemetry"));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_turns_start_at_login_off_and_on(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        let enabled = |cx: &mut TestAppContext| cx.update(|cx| autostart::is_enabled(cx).unwrap());
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
+
+        click(handle, "start-at-login-switch", cx);
+        assert!(!enabled(cx));
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(false));
+
+        click(handle, "start-at-login-switch", cx);
+        assert!(enabled(cx));
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_change_to_start_at_login_says_so(cx: &mut TestAppContext) {
+        let handle = open_with(&[], true, cx);
+        click(handle, "start-at-login-switch", cx);
+        assert_eq!(checked(handle, "start-at-login-switch", cx), Some(true));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("start-at-login-error").visible());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn records_a_new_hotkey(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Recording"));
+        // Paused, so pressing the current hotkey records it instead of opening Hermit.
+        assert_eq!(cx.update(|cx| hotkey::registered_for_test(cx)), None);
+
+        // Modifiers alone wait for the key.
+        press(handle, "ctrl", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Recording"));
+        press(handle, "ctrl-alt-k", cx);
+
+        let shortcut: Shortcut = "ctrl-alt-k".parse().unwrap();
+        cx.update(|cx| {
+            assert_eq!(preferences::get(cx).hotkey(), shortcut);
+            assert_eq!(hotkey::registered_for_test(cx), Some(shortcut.clone()));
+        });
+        assert_eq!(
+            label(handle, "hotkey-recorder", cx),
+            format!("Hotkey: {}. Change", shortcut.keys().join(" "))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_window_shortcut_is_recorded_rather_than_run(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, super::CLOSE_KEY, cx);
+        cx.run_until_parked();
+        assert_eq!(open_count(cx), 1);
+        let expected: Shortcut = super::CLOSE_KEY.replace("cmd-", "super-").parse().unwrap();
+        cx.update(|cx| assert_eq!(preferences::get(cx).hotkey(), expected));
+    }
+
+    #[gpui_kit::test]
+    fn escape_cancels_recording_and_keeps_the_hotkey(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, "escape", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Hotkey:"));
+        cx.update(|cx| {
+            assert_eq!(preferences::get(cx).hotkey(), Shortcut::default_hotkey());
+            assert_eq!(
+                hotkey::registered_for_test(cx),
+                Some(Shortcut::default_hotkey())
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_key_without_a_modifier_keeps_recording(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, "k", cx);
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Recording"));
+        cx.update(|cx| assert_eq!(preferences::get(cx).hotkey(), Shortcut::default_hotkey()));
+    }
+
+    #[gpui_kit::test]
+    fn a_taken_hotkey_keeps_the_old_one(cx: &mut TestAppContext) {
+        let handle = open_with(&["ctrl-alt-k"], false, cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, "ctrl-alt-k", cx);
+        cx.update(|cx| {
+            assert_eq!(preferences::get(cx).hotkey(), Shortcut::default_hotkey());
+            assert_eq!(
+                hotkey::registered_for_test(cx),
+                Some(Shortcut::default_hotkey())
+            );
+        });
+        assert!(label(handle, "hotkey-recorder", cx).starts_with("Hotkey:"));
+    }
+
+    #[gpui_kit::test]
+    fn closing_while_recording_registers_the_hotkey_again(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "hotkey-recorder", cx);
+        press(handle, super::CLOSE_KEY, cx);
+        cx.update_window(handle, |_, window, _| window.remove_window())
+            .ok();
+        cx.run_until_parked();
+        assert!(cx.update(|cx| hotkey::registered_for_test(cx)).is_some());
+    }
+
+    #[gpui_kit::test]
+    fn a_desktop_owned_hotkey_offers_the_desktops_dialog(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        cx.update(|cx| {
+            hotkey::set_desktop_owned_for_test(
+                Status::Active(vec!["Meta".into(), "Space".into()]),
+                true,
+                cx,
+            )
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("hotkey-configure").visible());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_turns_telemetry_off_and_on(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "telemetry", cx);
+        let telemetry = |cx: &mut TestAppContext| cx.update(|cx| preferences::get(cx).telemetry());
+        let switch_checked = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.find("telemetry-switch").checked()
+            })
+            .unwrap()
+        };
+        assert!(telemetry(cx));
+        assert_eq!(switch_checked(cx), Some(true));
+
+        cx.update_window(handle, |_, window, cx| window.click("telemetry-switch", cx))
+            .unwrap();
+        assert!(!telemetry(cx));
+        assert_eq!(switch_checked(cx), Some(false));
+
+        cx.update_window(handle, |_, window, cx| window.click("telemetry-switch", cx))
+            .unwrap();
+        assert!(telemetry(cx));
+        assert_eq!(switch_checked(cx), Some(true));
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_follows_changes_made_elsewhere(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        click(handle, "telemetry", cx);
+        cx.update(|cx| preferences::update(cx, |p| p.set_telemetry(false)));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("telemetry-switch").checked(), Some(false));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_close_shortcut_closes_the_window(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(super::CLOSE_KEY, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(open_count(cx), 0);
+
+        // A closed window opens anew.
+        cx.update(super::show);
+        assert_eq!(open_count(cx), 1);
+    }
+}

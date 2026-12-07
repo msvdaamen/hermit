@@ -1,43 +1,20 @@
 [package]
 name = "hermit-settings"
-description = "What the user sets up: preferences, the hotkey, starting at login, and the settings and setup windows"
+description = "The settings window"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[features]
-# What other crates' tests set this one up with.
-test-support = []
-
 [dependencies]
+hermit-autostart.workspace = true
 hermit-core.workspace = true
+hermit-hotkey.workspace = true
+hermit-preferences.workspace = true
 hermit-ui.workspace = true
-anyhow.workspace = true
-dirs.workspace = true
 gpui-kit.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 tracing.workspace = true
 
-# The hotkey: the desktop portal on Linux, registered directly elsewhere.
-[target.'cfg(target_os = "linux")'.dependencies]
-ashpd.workspace = true
-futures.workspace = true
-
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-futures.workspace = true
-global-hotkey.workspace = true
-
-# Starting at login: a launch agent on macOS, the registry on Windows.
-[target.'cfg(target_os = "macos")'.dependencies]
-libc.workspace = true
-objc2.workspace = true
-objc2-foundation.workspace = true
-objc2-service-management.workspace = true
-
-[target.'cfg(target_os = "windows")'.dependencies]
-windows.workspace = true
-
 [dev-dependencies]
-hermit-core = { workspace = true, features = ["test-support"] }
+hermit-autostart = { workspace = true, features = ["test-support"] }
+hermit-hotkey = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }

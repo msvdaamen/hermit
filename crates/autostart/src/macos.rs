@@ -14,7 +14,7 @@ use objc2_foundation::{NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 use hermit_core::storage::write_atomically;
-use hermit_core::telemetry::private_path;
+use hermit_telemetry::private_path;
 
 pub fn is_enabled() -> anyhow::Result<bool> {
     let path = agent_path()?;

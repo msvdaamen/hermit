@@ -25,18 +25,14 @@ The release workflow sets `HERMIT_VERSION` at build time, which the app's `VERSI
 
 ## Crates
 
-Hermit is a workspace of a few crates in `crates/`: the app, `crates/hermit`, and one crate per
-group of parts that change together (README.md lists them, and which may use which). Keep it that
-way when adding code:
+Hermit is a workspace of the crates in `crates/`: the app, `crates/hermit`, and one crate per part
+of it (README.md lists them, and which may use which). Keep it that way when adding code:
 
-- New code goes in a module of the crate it belongs with. It gets a crate of its own only when
-  something else must be kept from reaching into it, as the launcher is kept from the features it
-  lists.
-- A result provider (`search`, `calculator`) never depends on another, and the launcher and
-  `settings` depend on none. When two must meet, the app (`crates/hermit/src/main.rs`) passes one
-  to the other: commands are given to `search`, result providers to the launcher.
-- Something new in the launcher's list is a `hermit_launcher::results::ResultProvider`, not a
-  change to the launcher.
+- A feature never depends on another feature or on a window. When two must meet, the app
+  (`crates/hermit/src/main.rs`) passes one to the other: commands are given to `search`, result providers to the
+  launcher.
+- Something new in the launcher's list is a `hermit_results::ResultProvider`, not a change to the
+  launcher.
 - What a crate offers other crates' tests (a fake backend, a placeholder value) sits behind its
   `test-support` feature, as `#[cfg(any(test, feature = "test-support"))]`, and the crates that
   test with it turn the feature on under `[dev-dependencies]`. A release build has none of it.

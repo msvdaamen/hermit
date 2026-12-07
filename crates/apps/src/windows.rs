@@ -13,10 +13,10 @@ use std::process::{Command, Stdio};
 
 use anyhow::Context as _;
 
-use hermit_core::telemetry::private_path;
+use hermit_telemetry::private_path;
 
 use super::Application;
-use crate::apps::IconSet;
+use crate::icon_set::IconSet;
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {

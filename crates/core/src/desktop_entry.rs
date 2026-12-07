@@ -10,7 +10,7 @@ use std::{env, fs};
 
 use anyhow::Context as _;
 
-use crate::telemetry::private_path;
+use hermit_telemetry::private_path;
 
 /// How every entry Hermit writes starts, so it can tell its own from one the user wrote.
 const GENERATED_HEADER: &str = "[Desktop Entry]\n\

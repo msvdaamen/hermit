@@ -10,7 +10,7 @@ use anyhow::Context as _;
 
 use hermit_core::desktop_entry::{escape_value, file_name, quote_exec_argument};
 use hermit_core::storage::write_atomically;
-use hermit_core::telemetry::private_path;
+use hermit_telemetry::private_path;
 
 pub fn is_enabled() -> anyhow::Result<bool> {
     is_enabled_at(&entry_path()?)

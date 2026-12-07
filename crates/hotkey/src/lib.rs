@@ -5,7 +5,7 @@
 //!   changes it in the desktop's own shortcut settings, which Hermit can open.
 //! - macOS and Windows: the `global-hotkey` crate, which registers the key
 //!   directly. The user records the shortcut in Hermit, which saves it in
-//!   the [preferences](crate::preferences).
+//!   the [preferences](hermit_preferences::Preferences).
 //!
 //! [`init`] registers it and keeps it as a GPUI global, which the setup and
 //! settings windows read through [`status`] and [`owner`] and change through
@@ -16,14 +16,13 @@ mod field;
 mod native;
 #[cfg(target_os = "linux")]
 mod portal;
-mod shortcut;
 
 use gpui_kit::{App, BorrowAppContext as _, Global, SharedString, Subscription};
 
-pub use field::HotkeyField;
-pub use shortcut::Shortcut;
+use hermit_preferences as preferences;
+pub use hermit_preferences::Shortcut;
 
-use crate::preferences;
+pub use field::HotkeyField;
 
 /// The setting's label and description where the user changes the hotkey.
 pub const LABEL: &str = "Hotkey";
@@ -306,7 +305,7 @@ pub fn set_desktop_owned_for_test(status: Status, configurable: bool, cx: &mut A
 mod tests {
     use gpui_kit::TestAppContext;
 
-    use crate::preferences::{self, Preferences};
+    use hermit_preferences::{self as preferences, Preferences};
 
     use super::{Shortcut, Status};
 

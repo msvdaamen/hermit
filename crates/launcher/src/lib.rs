@@ -3,10 +3,9 @@
 //! and confirms the selected entry.
 //!
 //! The launcher knows nothing of what an entry is. Its provider says what the
-//! row shows and what confirming it does: see [`crate::results`].
+//! row shows and what confirming it does: see [`hermit_results`].
 
 mod list;
-pub mod results;
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -18,8 +17,8 @@ use gpui_kit::base::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::results::{Confirmed, ENTRY_HEIGHT, ResultId, ResultProvider};
-use hermit_core::telemetry::metrics;
+use hermit_results::{Confirmed, ENTRY_HEIGHT, ResultId, ResultProvider};
+use hermit_telemetry::metrics;
 use hermit_ui::components::{CommandInput, ResultRow, ResultSectionHeader};
 use hermit_ui::theme::ActiveTheme;
 
@@ -669,13 +668,13 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use crate::results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
     use gpui_kit::test::{TestQueryExt as _, TestSupportExt as _, TestWindowExt as _};
     use gpui_kit::{
         AnyWindowHandle, App, AppContext as _, ElementId, Global, InteractiveElement as _,
         IntoElement as _, ParentElement as _, Role, SharedString, Styled as _, Subscription,
         TestAppContext, Window, div, rems,
     };
+    use hermit_results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
 
     /// The notes a [`Notes`] provider lists, and whether more are on their
     /// way. Replacing it tells the launcher they changed.

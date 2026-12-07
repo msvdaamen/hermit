@@ -20,14 +20,22 @@ lto = "fat"
 codegen-units = 1
 
 [workspace.dependencies]
-# Hermit's own crates, each a group of parts of the app behind one public
+# Hermit's own crates, each one part of the app behind its own public
 # interface; `crates/hermit` is the app that puts them together. README.md
 # says what each is for and which may use which.
+hermit-apps = { path = "crates/apps" }
+hermit-autostart = { path = "crates/autostart" }
 hermit-calculator = { path = "crates/calculator" }
 hermit-core = { path = "crates/core" }
+hermit-hotkey = { path = "crates/hotkey" }
 hermit-launcher = { path = "crates/launcher" }
+hermit-onboarding = { path = "crates/onboarding" }
+hermit-preferences = { path = "crates/preferences" }
+hermit-results = { path = "crates/results" }
 hermit-search = { path = "crates/search" }
 hermit-settings = { path = "crates/settings" }
+hermit-telemetry = { path = "crates/telemetry" }
+hermit-tray = { path = "crates/tray" }
 hermit-ui = { path = "crates/ui" }
 
 anyhow = "1.0.105"

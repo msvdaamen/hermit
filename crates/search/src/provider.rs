@@ -8,8 +8,8 @@ use std::time::SystemTime;
 use anyhow::Context as _;
 use gpui_kit::{App, IntoElement as _, SharedString, Subscription};
 
-use hermit_core::telemetry::metrics;
-use hermit_launcher::results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
+use hermit_results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
+use hermit_telemetry::metrics;
 
 use super::item_content::ItemContent;
 use super::{Catalog, ItemId, MatchText, Ranker, SearchItem, catalog, usage};
@@ -141,7 +141,7 @@ fn open(item: &SearchItem, cx: &mut App) -> anyhow::Result<Confirmed> {
 mod tests {
     use gpui_kit::assets::IconName;
 
-    use crate::apps::Launch;
+    use hermit_apps::Launch;
 
     use super::*;
 

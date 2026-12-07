@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use freedesktop_desktop_entry::{DesktopEntry, Iter as DesktopEntryPaths, get_languages_from_env};
 use gpui_kit::SharedString;
 
-use hermit_core::telemetry::private_path;
+use hermit_telemetry::private_path;
 
 use super::Application;
 

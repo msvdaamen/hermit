@@ -21,7 +21,7 @@ use std::rc::Rc;
 use gpui_kit::{App, Global, SharedString};
 use jiff::ZonedDateTime;
 
-use hermit_launcher::results::ResultProvider;
+use hermit_results::ResultProvider;
 
 use exchange_rates::ExchangeRates;
 #[cfg(any(test, feature = "test-support"))]

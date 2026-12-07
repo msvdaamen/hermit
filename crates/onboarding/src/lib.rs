@@ -16,9 +16,9 @@ use gpui_kit::base::{TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::autostart;
-use crate::hotkey::{self, HotkeyField, Owner, Status};
-use crate::preferences;
+use hermit_autostart as autostart;
+use hermit_hotkey::{self as hotkey, HotkeyField, Owner, Status};
+use hermit_preferences as preferences;
 use hermit_ui::components::{Button, ButtonVariant, Keycaps, Switch, TitleBar};
 use hermit_ui::theme::ActiveTheme;
 
@@ -653,9 +653,9 @@ mod tests {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 
-    use crate::autostart;
-    use crate::hotkey;
-    use crate::preferences::{self, Preferences};
+    use hermit_autostart as autostart;
+    use hermit_hotkey as hotkey;
+    use hermit_preferences::{self as preferences, Preferences};
 
     use super::{Step, open_window_and_view};
 
@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn without_a_hotkey_the_advice_fits_who_owns_it() {
-        use crate::hotkey::{Owner, Status};
+        use hermit_hotkey::{Owner, Status};
 
         use super::without_hotkey;
 

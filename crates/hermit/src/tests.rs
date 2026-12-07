@@ -7,8 +7,8 @@ use std::time::SystemTime;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Role, TestAppContext, Window};
 
+use hermit_apps::Launch;
 use hermit_calculator::Rates;
-use hermit_search::apps::Launch;
 use hermit_search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
 
 use crate::commands;
@@ -69,13 +69,13 @@ fn open_launcher_with(cx: &mut TestAppContext, catalog: Catalog) -> AnyWindowHan
     cx.update(|cx| {
         gpui_kit::init(cx);
         hermit_ui::theme::init(cx);
-        hermit_settings::preferences::init(Default::default(), None, cx);
+        hermit_preferences::init(Default::default(), None, cx);
         cx.set_global(catalog);
         usage::init(None, cx);
         hermit_calculator::init_with(None, Some(fetch_rates), cx);
         hermit_launcher::init(crate::result_providers(), cx);
-        hermit_settings::autostart::init_for_test(false, false, cx);
-        hermit_settings::hotkey::init_for_test(Vec::new(), cx);
+        hermit_autostart::init_for_test(false, false, cx);
+        hermit_hotkey::init_for_test(Vec::new(), cx);
         hermit_settings::init(cx);
         hermit_launcher::open_for_test(cx)
     })

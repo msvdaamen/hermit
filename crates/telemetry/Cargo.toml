@@ -1,0 +1,15 @@
+[package]
+name = "hermit-telemetry"
+description = "Crash reports, traces, logs and metrics, and the only use of the Sentry SDK"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+sentry.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

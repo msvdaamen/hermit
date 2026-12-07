@@ -116,7 +116,7 @@ impl HotkeyField {
         let focus_ring = theme.focus_ring_around();
         let keys = match super::status(cx) {
             Status::Active(keys) => keys.clone(),
-            _ => crate::preferences::get(cx).hotkey().keys(),
+            _ => hermit_preferences::get(cx).hotkey().keys(),
         };
         let content = if recording {
             div()

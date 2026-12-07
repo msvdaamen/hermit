@@ -34,7 +34,7 @@ pub fn spawn(
     cx: &mut App,
     on_action: impl Fn(TrayAction, &mut App) + 'static,
 ) -> anyhow::Result<TrayIcon> {
-    let icon = crate::tray::icon::app_icon()?;
+    let icon = crate::icon::app_icon()?;
 
     #[cfg(target_os = "linux")]
     return Ok(TrayIcon {
