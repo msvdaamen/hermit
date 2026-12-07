@@ -1,12 +1,14 @@
-//! The launcher window: opened and closed by the global hotkey, it searches
-//! the [`Catalog`] as the user types and opens the selected result. Above
-//! the results, the [calculator](crate::calculator) answers what it can;
-//! choosing its answer copies it.
+//! The launcher window: opened and closed by the global hotkey, it lists what
+//! its [providers](ResultProvider) answer the query with as the user types,
+//! and confirms the selected entry.
+//!
+//! The launcher knows nothing of what an entry is. Its provider says what the
+//! row shows and what confirming it does: see [`crate::results`].
 
-mod results;
+mod list;
 
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::base::{
@@ -15,10 +17,10 @@ use gpui_kit::base::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use self::results::{Results, Row, Selection};
-use crate::calculator::{self, Answer, ExchangeRates};
-use crate::components::{AnswerRow, CommandInput, ResultRow, ResultSectionHeader};
-use crate::search::{self, Catalog, ItemId, Ranker};
+use self::list::{ResultList, Row, Selection};
+use crate::components::{CommandInput, ResultRow, ResultSectionHeader};
+use crate::results::{Confirmed, ENTRY_HEIGHT, ResultId, ResultProvider};
+use crate::search::{self, Catalog};
 use crate::telemetry::metrics;
 use crate::theme::ActiveTheme;
 
@@ -31,17 +33,16 @@ actions!(
         SelectPrevious,
         SelectNextPage,
         SelectPreviousPage,
-        /// Opens the selected result, or copies the calculator's answer.
+        /// Does what the selected result is for, such as opening an app.
         Confirm,
     ]
 );
 
 const CONTEXT: &str = "Launcher";
 
-/// Row heights in the result list, in rems so they follow the text size.
-const HEADER_HEIGHT: f32 = 2.;
-const ITEM_HEIGHT: f32 = 2.5;
-const ANSWER_HEIGHT: f32 = 4.5;
+/// The height of a section's header in the result list, in rems so it
+/// follows the text size. Each entry says its own.
+const HEADER_HEIGHT: Rems = Rems(2.);
 
 /// What asked for the launcher. Recorded on its spans and metrics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,9 +70,9 @@ impl Trigger {
 enum CloseReason {
     Escape,
     FocusLost,
-    /// A result was opened.
+    /// A result was confirmed, which opened something.
     Opened,
-    /// The calculator's answer was copied.
+    /// A result was confirmed, which copied something.
     Copied,
     /// Closed from outside: the hotkey toggled it, or Hermit quit.
     Toggled,
@@ -89,6 +90,15 @@ impl CloseReason {
     }
 }
 
+impl From<Confirmed> for CloseReason {
+    fn from(confirmed: Confirmed) -> Self {
+        match confirmed {
+            Confirmed::Opened => Self::Opened,
+            Confirmed::Copied => Self::Copied,
+        }
+    }
+}
+
 /// The launcher window, if one has been opened. The handle may be stale when the
 /// window closed itself (Escape, focus loss); [`toggle`] and [`show`] handle that.
 struct LauncherWindow {
@@ -99,7 +109,14 @@ struct LauncherWindow {
 
 impl Global for LauncherWindow {}
 
-pub fn init(cx: &mut App) {
+/// What the launcher lists: each provider's sections, in this order.
+struct Providers(Rc<[Rc<dyn ResultProvider>]>);
+
+impl Global for Providers {}
+
+/// Sets up the launcher to list the results of `providers`, in that order.
+pub fn init(providers: impl IntoIterator<Item = Rc<dyn ResultProvider>>, cx: &mut App) {
+    cx.set_global(Providers(providers.into_iter().collect()));
     cx.set_global(LauncherWindow {
         handle: None,
         has_opened: false,
@@ -242,13 +259,13 @@ fn layer_shell_kind() -> WindowKind {
 struct LauncherView {
     /// What the user is searching for.
     query: Entity<InputState>,
-    results: Results,
-    ranker: Ranker,
+    providers: Rc<[Rc<dyn ResultProvider>]>,
+    results: ResultList,
     scroll: VirtualListScrollHandle,
     /// The result rows' heights, and the rem size they were computed for.
     /// Cleared whenever the rows change.
     row_sizes: Option<(Pixels, Rc<Vec<Size<Pixels>>>)>,
-    /// Why the last result could not be opened. Cleared by the next query.
+    /// Why the last result could not be confirmed. Cleared by the next query.
     error: Option<SharedString>,
     opened_at: Instant,
     /// Set when the view closes its own window; anything else is [`CloseReason::Toggled`].
@@ -256,7 +273,7 @@ struct LauncherView {
     /// Set once the window has gained focus, so the deactivation that can precede
     /// the first activation does not close the window immediately.
     was_active: bool,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: Vec<Subscription>,
 }
 
 impl LauncherView {
@@ -283,46 +300,44 @@ impl LauncherView {
                 this.update_results(Selection::First, cx);
             }
         });
-        // A rescan finished: show what changed without moving the selection.
-        let catalog_changed = cx.observe_global::<Catalog>(|this, cx| {
-            this.update_results(Selection::Keep, cx);
-        });
-        // Exchange rates arrived: a query that converts money has its answer.
-        let rates_changed = cx.observe_global::<ExchangeRates>(|this, cx| {
-            this.update_results(Selection::Keep, cx);
-        });
+        let mut subscriptions = vec![activation, query_changed];
+
+        // A provider's results changed, as when a rescan finishes: show what
+        // changed without moving the selection.
+        let providers = cx.global::<Providers>().0.clone();
+        for provider in providers.iter() {
+            let view = cx.weak_entity();
+            let on_change = Box::new(move |cx: &mut App| {
+                view.update(cx, |this, cx| this.update_results(Selection::Keep, cx))
+                    .ok();
+            });
+            subscriptions.extend(provider.observe(on_change, cx));
+        }
 
         let mut this = Self {
             query,
-            results: Results::default(),
-            ranker: Ranker::new(),
+            providers,
+            results: ResultList::default(),
             scroll: VirtualListScrollHandle::new(),
             row_sizes: None,
             error: None,
             opened_at: Instant::now(),
             close_reason: None,
             was_active: false,
-            _subscriptions: [activation, query_changed, catalog_changed, rates_changed],
+            _subscriptions: subscriptions,
         };
         this.update_results(Selection::First, cx);
         this
     }
 
-    /// Answers the current query and ranks the catalog against it.
+    /// Lists what the providers answer the current query with.
     fn update_results(&mut self, selection: Selection, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
-        let answer = calculator::answer(&query, cx);
-        let items = cx.global::<Catalog>().items();
-        let usage = search::usage::get(cx);
-        let now = SystemTime::now();
-        self.results.update(
-            &query,
-            answer,
-            &items,
-            |id| usage.score(id, now),
-            &mut self.ranker,
-            selection,
-        );
+        let mut sections = Vec::new();
+        for provider in self.providers.iter() {
+            sections.extend(provider.sections(&query, cx));
+        }
+        self.results.update(sections, selection);
         self.row_sizes = None;
         match selection {
             Selection::First => self.scroll.scroll_to_item(0, ScrollStrategy::Top),
@@ -386,64 +401,40 @@ impl LauncherView {
         cx.notify();
     }
 
-    /// How many items one Page Up or Page Down moves: a viewport less one, so
-    /// the row that was at the edge stays in sight.
+    /// How many entries one Page Up or Page Down moves: a viewport less one,
+    /// so the row that was at the edge stays in sight.
     fn page_size(&self, window: &Window) -> isize {
-        let item_height = rems(ITEM_HEIGHT).to_pixels(window.rem_size());
+        let entry_height = ENTRY_HEIGHT.to_pixels(window.rem_size());
         let viewport = self.scroll.base_handle().bounds().size.height;
-        let rows = (viewport / item_height).floor() as isize;
+        let rows = (viewport / entry_height).floor() as isize;
         (rows - 1).max(1)
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
-        match self.results.selected_row() {
-            Some(Row::Answer(answer)) => {
-                let answer = answer.clone();
-                self.copy(&answer, window, cx);
-            }
-            Some(Row::Item(item)) => {
-                let id = item.id().clone();
-                self.open(&id, window, cx);
-            }
-            Some(Row::Header(_)) | None => {}
+        if let Some(id) = self
+            .results
+            .selected_entry()
+            .map(|entry| entry.id().clone())
+        {
+            self.confirm_entry(&id, window, cx);
         }
     }
 
-    /// Copies the calculator's answer and closes the launcher, so it can be
-    /// pasted where the user was.
-    fn copy(&mut self, answer: &Answer, window: &mut Window, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(answer.value().to_string()));
-        metrics::count(
-            "hermit.launcher.answer_copies",
-            &[("answer.kind", answer.kind().as_str())],
-        );
-        self.close_reason = Some(CloseReason::Copied);
-        window.remove_window();
-    }
-
-    /// Opens a listed item and closes the launcher, or says why it failed.
-    fn open(&mut self, id: &ItemId, window: &mut Window, cx: &mut Context<Self>) {
+    /// Confirms a listed entry and closes the launcher, or says why it failed.
+    fn confirm_entry(&mut self, id: &ResultId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.results.select(id) {
             return;
         }
-        let Some(item) = self.results.selected_item().cloned() else {
+        let Some(entry) = self.results.selected_entry().cloned() else {
             return;
         };
-
-        let kind = item.kind().as_str();
-        let _span = tracing::info_span!("launcher.open_item", item.kind = kind).entered();
-        match item.action().perform(cx) {
-            Ok(()) => {
-                metrics::count("hermit.launcher.item_opens", &[("item.kind", kind)]);
-                search::usage::record(item.id(), cx);
-                self.close_reason = Some(CloseReason::Opened);
+        match entry.confirm(cx) {
+            Ok(confirmed) => {
+                self.close_reason = Some(confirmed.into());
                 window.remove_window();
             }
             Err(error) => {
-                tracing::error!("could not open the selected {kind}: {error:#}");
-                // The reason too: it is often something the user can fix,
-                // such as a missing terminal emulator.
-                self.error = Some(format!("Could not open “{}”: {error:#}", item.title()).into());
+                self.error = Some(format!("{error:#}").into());
                 cx.notify();
             }
         }
@@ -458,15 +449,16 @@ impl LauncherView {
         {
             return sizes.clone();
         }
-        let height = |rows: f32| rems(rows).to_pixels(rem_size);
         let sizes: Rc<Vec<_>> = Rc::new(
             self.results
                 .rows()
                 .iter()
-                .map(|row| match row {
-                    Row::Header(_) => size(px(0.), height(HEADER_HEIGHT)),
-                    Row::Answer(_) => size(px(0.), height(ANSWER_HEIGHT)),
-                    Row::Item(_) => size(px(0.), height(ITEM_HEIGHT)),
+                .map(|row| {
+                    let height = match row {
+                        Row::Header(_) => HEADER_HEIGHT,
+                        Row::Entry(entry) => entry.height(),
+                    };
+                    size(px(0.), height.to_pixels(rem_size))
                 })
                 .collect(),
         );
@@ -496,7 +488,11 @@ impl LauncherView {
                     cx.entity(),
                     "result-rows",
                     row_sizes,
-                    |this, range, _, cx| range.map(|row_ix| this.render_row(row_ix, cx)).collect(),
+                    |this, range, window, cx| {
+                        range
+                            .map(|row_ix| this.render_row(row_ix, window, cx))
+                            .collect()
+                    },
                 )
                 .track_scroll(&self.scroll)
                 .size_full()
@@ -540,24 +536,19 @@ impl LauncherView {
             .into_any_element()
     }
 
-    fn render_row(&self, row_ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    /// A section's header, or an entry: its provider's content in a row
+    /// that shows the selection and confirms the entry when clicked.
+    fn render_row(&self, row_ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match &self.results.rows()[row_ix] {
-            Row::Header(title) => ResultSectionHeader::new(*title).into_any_element(),
-            Row::Answer(answer) => {
-                let copied = answer.clone();
-                AnswerRow::new(answer.clone())
+            Row::Header(title) => ResultSectionHeader::new(title.clone()).into_any_element(),
+            Row::Entry(entry) => {
+                let id = entry.id().clone();
+                ResultRow::new(entry.id(), entry.label().clone())
                     .selected(self.results.selected_row_ix() == Some(row_ix))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.copy(&copied, window, cx)),
-                    )
-                    .into_any_element()
-            }
-            Row::Item(item) => {
-                let id = item.id().clone();
-                ResultRow::new(item.clone())
-                    .selected(self.results.selected_row_ix() == Some(row_ix))
-                    .shows_kind(self.results.is_mixed())
-                    .on_click(cx.listener(move |this, _, window, cx| this.open(&id, window, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.confirm_entry(&id, window, cx);
+                    }))
+                    .child(entry.render_content(window, cx))
                     .into_any_element()
             }
         }
@@ -649,19 +640,23 @@ impl Render for LauncherView {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::time::SystemTime;
 
-    use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+    use gpui_kit::test::{TestQueryExt as _, TestSupportExt as _, TestWindowExt as _};
     use gpui_kit::{
-        AnyWindowHandle, App, AppContext as _, Bounds, Role, TestAppContext, Window, WindowBounds,
-        WindowOptions, px, size,
+        AnyWindowHandle, App, AppContext as _, Bounds, ElementId, InteractiveElement as _,
+        IntoElement as _, ParentElement as _, Role, Styled as _, TestAppContext, Window,
+        WindowBounds, WindowOptions, div, px, rems, size,
     };
 
     use super::LauncherView;
     use crate::apps::Launch;
     use crate::calculator::Rates;
     use crate::commands::Command;
+    use crate::results::{Confirmed, ResultEntry, ResultId, ResultProvider, ResultSection};
     use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
 
     fn app(title: &str) -> Arc<SearchItem> {
@@ -704,15 +699,72 @@ mod tests {
             gpui_kit::init(cx);
             crate::theme::init(cx);
             cx.set_global(catalog);
-            super::init(cx);
             crate::preferences::init(Default::default(), None, cx);
             crate::search::usage::init(None, cx);
             crate::calculator::init_with(None, Some(fetch_rates), cx);
+            // The providers `main` lists, in its order.
+            super::init(
+                [
+                    crate::calculator::result_provider(),
+                    crate::search::result_provider(),
+                ],
+                cx,
+            );
             crate::autostart::init_for_test(false, false, cx);
             crate::hotkey::init_for_test(Vec::new(), cx);
             crate::settings::init(cx);
         });
         reopen_launcher(cx)
+    }
+
+    /// Opens a launcher that lists the results of `providers` alone.
+    fn open_launcher_listing(
+        cx: &mut TestAppContext,
+        providers: Vec<Rc<dyn ResultProvider>>,
+    ) -> AnyWindowHandle {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+            // An empty list asks the catalog whether apps are still loading.
+            cx.set_global(Catalog::with_items(Vec::new()));
+            super::init(providers, cx);
+        });
+        reopen_launcher(cx)
+    }
+
+    /// A feature the launcher has never heard of: it lists the notes that
+    /// hold the query, in rows of its own, and writes down the ones confirmed.
+    struct Notes {
+        confirmed: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl ResultProvider for Notes {
+        fn sections(&self, query: &str, _: &mut App) -> Vec<ResultSection> {
+            let entries = ["Groceries", "Gift ideas"]
+                .into_iter()
+                .filter(|note| note.to_lowercase().contains(&query.to_lowercase()))
+                .map(|note| {
+                    let confirmed = self.confirmed.clone();
+                    ResultEntry::new(note_id(note), note, move |_, _| {
+                        div()
+                            .id(format!("content:{note}"))
+                            .size_full()
+                            .child(note)
+                            .test_support()
+                            .into_any_element()
+                    })
+                    .with_height(rems(3.))
+                    .on_confirm(move |_| {
+                        confirmed.borrow_mut().push(note);
+                        Ok(Confirmed::Opened)
+                    })
+                });
+            vec![ResultSection::new("Notes").entries(entries)]
+        }
+    }
+
+    fn note_id(note: &str) -> ResultId {
+        ResultId::new(format!("notes:{note}"))
     }
 
     /// Stands in for the bank: one euro buys 1.05 dollars.
@@ -957,5 +1009,43 @@ mod tests {
             assert_eq!(rows(window), ["95.24 EUR"]);
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_providers_entries_are_listed_selected_and_confirmed(cx: &mut TestAppContext) {
+        let confirmed = Rc::new(RefCell::new(Vec::new()));
+        let notes = Notes {
+            confirmed: confirmed.clone(),
+        };
+        let handle = open_launcher_listing(cx, vec![Rc::new(notes)]);
+        act(cx, handle, |window, cx| window.input("g", cx)).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert_eq!(rows(window), ["Groceries", "Gift ideas"]);
+            assert_eq!(selected(window).as_deref(), Some("Groceries"));
+            // The row is as high as the entry asked, and its content fills it.
+            let row = window.find(&note_id("Groceries")).bounds();
+            assert_eq!(row.size.height, rems(3.).to_pixels(window.rem_size()));
+            assert_eq!(window.find("content:Groceries").bounds(), row);
+            window.press("down", cx);
+            assert_eq!(selected(window).as_deref(), Some("Gift ideas"));
+        })
+        .unwrap();
+
+        // A section without entries is not listed.
+        act(cx, handle, |window, cx| window.input("z", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert!(rows(window).is_empty());
+            assert_eq!(
+                window.find("empty-state").label(),
+                Some("No results for “gz”")
+            );
+        })
+        .unwrap();
+
+        // Clicking a row confirms its entry, and the launcher closes.
+        act(cx, handle, |window, cx| window.press("backspace", cx)).unwrap();
+        let groceries = ElementId::from(&note_id("Groceries"));
+        assert!(act(cx, handle, |window, cx| window.click(groceries, cx)).is_err());
+        assert_eq!(*confirmed.borrow(), ["Groceries"]);
     }
 }

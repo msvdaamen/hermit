@@ -5,19 +5,26 @@
 //! Queries are worked out on this computer and never sent anywhere. Only
 //! converting money needs the network, for the day's
 //! [exchange rates](exchange_rates).
+//!
+//! [`result_provider`] lists the answer in the launcher.
 
+mod answer_content;
 mod dates;
 mod exchange_rates;
 mod math;
+mod provider;
 mod time_zones;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
-pub use exchange_rates::ExchangeRates;
+use exchange_rates::ExchangeRates;
 #[cfg(test)]
 pub use exchange_rates::Rates;
 use gpui_kit::{App, Global, SharedString};
 use jiff::ZonedDateTime;
+
+use crate::results::ResultProvider;
 
 /// What an answer works out. Recorded in telemetry, never with the query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,16 +56,6 @@ pub struct Answer {
 }
 
 impl Answer {
-    #[cfg(test)]
-    pub fn new(kind: AnswerKind, question: &str, value: &str, caption: Option<&str>) -> Self {
-        Self {
-            kind,
-            question: question.to_owned().into(),
-            value: value.to_owned().into(),
-            caption: caption.map(|caption| caption.to_owned().into()),
-        }
-    }
-
     pub fn kind(&self) -> AnswerKind {
         self.kind
     }
@@ -111,10 +108,15 @@ pub fn init_with(
     cx.set_global(Calculator { context });
 }
 
+/// Lists the answer to the query in the launcher, above the other results.
+pub fn result_provider() -> Rc<dyn ResultProvider> {
+    Rc::new(provider::AnswerProvider)
+}
+
 /// The answer to `query`, or `None` when it asks nothing the calculator can
 /// answer. Fetches exchange rates when the query needs them and they are
 /// missing or old; observe [`ExchangeRates`] to answer again once they arrive.
-pub fn answer(query: &str, cx: &mut App) -> Option<Answer> {
+fn answer(query: &str, cx: &mut App) -> Option<Answer> {
     let question: SharedString = query.trim().to_owned().into();
     if question.is_empty() {
         return None;

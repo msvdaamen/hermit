@@ -15,6 +15,7 @@ mod icon_set;
 mod launcher;
 mod onboarding;
 mod preferences;
+mod results;
 mod search;
 mod settings;
 mod single_instance;
@@ -146,7 +147,11 @@ fn main() {
             theme::init(cx);
             search::init(cx);
             calculator::init(cx);
-            launcher::init(cx);
+            // The launcher lists each provider's results, in this order.
+            launcher::init(
+                [calculator::result_provider(), search::result_provider()],
+                cx,
+            );
             settings::init(cx);
             onboarding::init(cx);
 

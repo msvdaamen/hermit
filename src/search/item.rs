@@ -1,12 +1,13 @@
 //! One thing the launcher can find and open.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, ElementId, SharedString};
+use gpui_kit::{App, SharedString};
 use serde::{Deserialize, Serialize};
 
 use crate::apps::{self, Application};
 use crate::commands::Command;
 use crate::icon_set::IconSet;
+use crate::results::ResultId;
 
 /// What sort of thing an item is. Each kind is a section of the launcher's
 /// list, and a source in the [`Catalog`](super::Catalog).
@@ -65,9 +66,10 @@ impl ItemId {
     }
 }
 
-impl From<&ItemId> for ElementId {
+/// An item's entry in the launcher's list goes by the item's id.
+impl From<&ItemId> for ResultId {
     fn from(id: &ItemId) -> Self {
-        ElementId::Name(id.0.clone())
+        ResultId::new(id.0.clone())
     }
 }
 
