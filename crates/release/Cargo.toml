@@ -1,9 +1,9 @@
 [package]
 name = "hermit-release"
 description = "Hermit's versions and changelog, for the release workflow"
-version = "0.0.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "release"

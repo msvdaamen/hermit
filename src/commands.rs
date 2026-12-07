@@ -1,51 +1,20 @@
 //! Hermit's own commands, listed in the launcher beside applications.
 
-use gpui_kit::App;
 use gpui_kit::assets::IconName;
 
-/// Something Hermit itself does when its result is opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Command {
-    /// Opens Hermit's settings window.
-    OpenSettings,
-}
+use hermit_search::Command;
 
-impl Command {
-    /// Every command, in the order the launcher lists them.
-    pub const ALL: &[Self] = &[Self::OpenSettings];
+/// Every command, in the order the launcher lists them.
+pub const ALL: &[Command] = &[OPEN_SETTINGS];
 
-    /// Identifies the command among the others. Stable across releases.
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::OpenSettings => "open_settings",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            // Names Hermit, so it reads apart from the system's own Settings app.
-            Self::OpenSettings => "Hermit Settings",
-        }
-    }
-
-    /// Other words the command should be found by.
-    pub fn keywords(self) -> &'static [&'static str] {
-        match self {
-            Self::OpenSettings => &["Preferences", "Options", "Configuration"],
-        }
-    }
-
-    pub fn icon(self) -> IconName {
-        match self {
-            Self::OpenSettings => IconName::Settings,
-        }
-    }
-
-    pub fn run(self, cx: &mut App) {
-        match self {
-            // Deferred until the launcher, which runs commands, has closed: its
-            // overlay holds exclusive keyboard focus, which the new window needs.
-            Self::OpenSettings => cx.defer(crate::settings::show),
-        }
-    }
-}
+/// Opens Hermit's settings window.
+pub const OPEN_SETTINGS: Command = Command::new(
+    "open_settings",
+    // Names Hermit, so it reads apart from the system's own Settings app.
+    "Hermit Settings",
+    IconName::Settings,
+    // Deferred until the launcher, which runs commands, has closed: its
+    // overlay holds exclusive keyboard focus, which the new window needs.
+    |cx| cx.defer(hermit_settings::show),
+)
+.with_keywords(&["Preferences", "Options", "Configuration"]);

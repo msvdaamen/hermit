@@ -1,0 +1,70 @@
+//! Hermit's own commands, listed in the launcher beside applications.
+
+use gpui_kit::App;
+use gpui_kit::assets::IconName;
+
+/// Something Hermit itself does when its result is confirmed, such as
+/// opening its settings. The app says which there are: see
+/// [`init`](crate::init).
+#[derive(Clone, Copy, Debug)]
+pub struct Command {
+    id: &'static str,
+    title: &'static str,
+    keywords: &'static [&'static str],
+    icon: IconName,
+    run: fn(&mut App),
+}
+
+impl Command {
+    /// `id` identifies the command among the others. Keep it across
+    /// releases: how often the user ran the command is remembered by it.
+    pub const fn new(
+        id: &'static str,
+        title: &'static str,
+        icon: IconName,
+        run: fn(&mut App),
+    ) -> Self {
+        Self {
+            id,
+            title,
+            keywords: &[],
+            icon,
+            run,
+        }
+    }
+
+    /// Other words the command should be found by.
+    pub const fn with_keywords(mut self, keywords: &'static [&'static str]) -> Self {
+        self.keywords = keywords;
+        self
+    }
+
+    pub fn id(self) -> &'static str {
+        self.id
+    }
+
+    pub fn title(self) -> &'static str {
+        self.title
+    }
+
+    pub fn keywords(self) -> &'static [&'static str] {
+        self.keywords
+    }
+
+    pub fn icon(self) -> IconName {
+        self.icon
+    }
+
+    pub fn run(self, cx: &mut App) {
+        (self.run)(cx);
+    }
+}
+
+/// Commands are the same when their ids are.
+impl PartialEq for Command {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Command {}

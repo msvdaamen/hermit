@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use anyhow::Context as _;
 
-use crate::telemetry::private_path;
+use hermit_telemetry::private_path;
 
 /// Held for as long as this process is the running instance.
 #[must_use = "the lock is released when this is dropped"]
@@ -142,7 +142,7 @@ fn replace(_file: &mut File) -> anyhow::Result<()> {
 /// A per-user location: the session runtime directory on Linux, the user's
 /// temporary directory on macOS and Windows.
 fn lock_path() -> PathBuf {
-    let file_name = format!("{}.lock", crate::APP_ID);
+    let file_name = format!("{}.lock", hermit_core::APP_ID);
 
     #[cfg(target_os = "linux")]
     if let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {

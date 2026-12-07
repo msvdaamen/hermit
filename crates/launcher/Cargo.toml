@@ -1,0 +1,22 @@
+[package]
+name = "hermit-launcher"
+description = "The launcher window, which lists what its providers answer the query with"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# What other crates' tests set this one up with.
+test-support = []
+
+[dependencies]
+hermit-core.workspace = true
+hermit-results.workspace = true
+hermit-telemetry.workspace = true
+hermit-ui.workspace = true
+anyhow.workspace = true
+gpui-kit.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

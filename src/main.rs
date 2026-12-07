@@ -1,34 +1,23 @@
 // Release builds on Windows run without a console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod apps;
-mod assets;
-mod autostart;
-mod calculator;
 mod commands;
-mod components;
-#[cfg(target_os = "linux")]
-mod desktop_entry;
-mod hotkey;
-mod icon;
-mod icon_set;
-mod launcher;
-mod onboarding;
-mod preferences;
-mod results;
-mod search;
-mod settings;
 mod single_instance;
-mod storage;
-mod telemetry;
 mod termination;
-mod theme;
-mod tray;
+#[cfg(test)]
+mod tests;
+
+use std::rc::Rc;
 
 use gpui_kit::*;
 
-/// Reverse-DNS application id, shared by the window and the desktop portal.
-pub const APP_ID: &str = "dev.hermit.Hermit";
+use hermit_results::ResultProvider;
+use {
+    hermit_autostart as autostart, hermit_calculator as calculator, hermit_hotkey as hotkey,
+    hermit_launcher as launcher, hermit_onboarding as onboarding,
+    hermit_preferences as preferences, hermit_search as search, hermit_settings as settings,
+    hermit_telemetry as telemetry, hermit_tray as tray, hermit_ui as ui,
+};
 
 /// Hermit's version. The release workflow sets `HERMIT_VERSION` from the release's
 /// tag, like `1.2.3` or a nightly's `1.2.4-nightly29853462`; other builds use
@@ -52,6 +41,12 @@ struct TelemetryPreference {
 
 impl Global for TelemetryPreference {}
 
+/// What the launcher lists, in this order: the calculator's answer above
+/// the catalog's applications and commands.
+fn result_providers() -> [Rc<dyn ResultProvider>; 2] {
+    [calculator::result_provider(), search::result_provider()]
+}
+
 fn main() {
     let dotenv = cfg!(debug_assertions).then(dotenvy::dotenv);
 
@@ -67,7 +62,7 @@ fn main() {
         None => preferences::Preferences::default(),
     };
 
-    let telemetry = telemetry::init(preferences.telemetry());
+    let telemetry = telemetry::init(preferences.telemetry(), VERSION);
     let telemetry_switch = telemetry.switch();
 
     match loaded {
@@ -116,7 +111,7 @@ fn main() {
     };
 
     application()
-        .with_assets(assets::Assets)
+        .with_assets(ui::Assets)
         // Hermit lives in the background: closing the launcher must not quit the app.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
@@ -144,14 +139,10 @@ fn main() {
             cx.set_global(TelemetryPreference {
                 _subscription: subscription,
             });
-            theme::init(cx);
-            search::init(cx);
+            ui::theme::init(cx);
+            search::init(commands::ALL.iter().copied(), cx);
             calculator::init(cx);
-            // The launcher lists each provider's results, in this order.
-            launcher::init(
-                [calculator::result_provider(), search::result_provider()],
-                cx,
-            );
+            launcher::init(result_providers(), cx);
             settings::init(cx);
             onboarding::init(cx);
 
