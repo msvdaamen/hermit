@@ -15,14 +15,13 @@ use gpui_kit::base::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use self::results::{Results, Row, Selection};
 use hermit_calculator::{self as calculator, Answer, AnswerRow, ExchangeRates};
-use hermit_ui::components::CommandInput;
-
-use crate::components::{ResultRow, ResultSectionHeader};
-use crate::search::{self, Catalog, ItemId, Ranker};
+use hermit_search::{self as search, Catalog, ItemId, Ranker, ResultRow};
 use hermit_telemetry::metrics;
+use hermit_ui::components::{CommandInput, ResultSectionHeader};
 use hermit_ui::theme::ActiveTheme;
+
+use self::results::{Results, Row, Selection};
 
 actions!(
     launcher,
@@ -660,11 +659,12 @@ mod tests {
         WindowOptions, px, size,
     };
 
-    use super::LauncherView;
-    use crate::apps::Launch;
-    use crate::commands::Command;
-    use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
+    use hermit_apps::Launch;
     use hermit_calculator::Rates;
+    use hermit_search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
+
+    use super::LauncherView;
+    use crate::commands::OPEN_SETTINGS;
 
     fn app(title: &str) -> Arc<SearchItem> {
         Arc::new(SearchItem::new(
@@ -708,10 +708,10 @@ mod tests {
             cx.set_global(catalog);
             super::init(cx);
             crate::preferences::init(Default::default(), None, cx);
-            crate::search::usage::init(None, cx);
+            usage::init(None, cx);
             hermit_calculator::init_with(None, Some(fetch_rates), cx);
-            crate::autostart::init_for_test(false, false, cx);
-            crate::hotkey::init_for_test(Vec::new(), cx);
+            hermit_desktop::autostart::init_for_test(false, false, cx);
+            hermit_hotkey::init_for_test(crate::preferences::get(cx).hotkey(), Vec::new(), cx);
             crate::settings::init(cx);
         });
         reopen_launcher(cx)
@@ -862,7 +862,7 @@ mod tests {
     fn the_settings_command_opens_the_settings_window(cx: &mut TestAppContext) {
         let catalog = Catalog::with_items(vec![
             app("Settings"),
-            Arc::new(SearchItem::from_command(Command::OpenSettings)),
+            Arc::new(SearchItem::from_command(OPEN_SETTINGS)),
         ]);
         let handle = open_launcher_with(cx, catalog);
         act(cx, handle, |window, cx| window.input("settings", cx)).unwrap();
@@ -883,7 +883,7 @@ mod tests {
     fn an_item_opened_before_ranks_above_an_equal_match(cx: &mut TestAppContext) {
         let catalog = Catalog::with_items(vec![
             app("Settings"),
-            Arc::new(SearchItem::from_command(Command::OpenSettings)),
+            Arc::new(SearchItem::from_command(OPEN_SETTINGS)),
         ]);
         let handle = open_launcher_with(cx, catalog);
         act(cx, handle, |window, cx| window.input("settings", cx)).unwrap();

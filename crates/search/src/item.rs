@@ -4,12 +4,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{App, ElementId, SharedString};
 use serde::{Deserialize, Serialize};
 
-use crate::apps::{self, Application};
-use crate::commands::Command;
-use crate::icon_set::IconSet;
+use hermit_apps::{Application, IconSet, Launch};
+
+use crate::Command;
 
 /// What sort of thing an item is. Each kind is a section of the launcher's
-/// list, and a source in the [`Catalog`](super::Catalog).
+/// list, and a source in the [`Catalog`](crate::Catalog).
 ///
 /// Declared in the order the sections are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -53,7 +53,7 @@ impl ItemKind {
 }
 
 /// Identifies an item across rescans and restarts, so a selection survives
-/// them, and so does what the user [opened](super::usage).
+/// them, and so does what the user [opened](crate::usage).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ItemId(SharedString);
@@ -74,7 +74,7 @@ impl From<&ItemId> for ElementId {
 /// What opening an item does.
 #[derive(PartialEq, Eq)]
 pub enum ItemAction {
-    OpenApplication(apps::Launch),
+    OpenApplication(Launch),
     RunCommand(Command),
 }
 

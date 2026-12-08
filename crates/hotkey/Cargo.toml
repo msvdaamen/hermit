@@ -1,0 +1,33 @@
+[package]
+name = "hermit-hotkey"
+description = "The system-wide hotkey that opens the launcher, and the control that changes it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# What other crates' tests set this one up with.
+test-support = []
+
+[dependencies]
+hermit-ui.workspace = true
+
+anyhow.workspace = true
+gpui-kit.workspace = true
+serde.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The portal names Hermit by its app id and its desktop entry.
+hermit-base.workspace = true
+hermit-desktop.workspace = true
+ashpd.workspace = true
+futures.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+futures.workspace = true
+global-hotkey.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+gpui-kit = { workspace = true, features = ["test-support"] }

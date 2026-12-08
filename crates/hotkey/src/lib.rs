@@ -4,12 +4,13 @@
 //!   compositor owns the binding, so the user may be asked to confirm it and
 //!   changes it in the desktop's own shortcut settings, which Hermit can open.
 //! - macOS and Windows: the `global-hotkey` crate, which registers the key
-//!   directly. The user records the shortcut in Hermit, which saves it in
-//!   the [preferences](crate::preferences).
+//!   directly. The user records the shortcut in Hermit, with a
+//!   [`HotkeyField`].
 //!
 //! [`init`] registers it and keeps it as a GPUI global, which the setup and
 //! settings windows read through [`status`] and [`owner`] and change through
-//! [`set_shortcut`] or [`configure`].
+//! [`set_shortcut`] or [`configure`]. The app chooses the first [`shortcut`]
+//! and keeps the one the user records: [`observe`] says when it changed.
 
 mod field;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -23,25 +24,15 @@ use gpui_kit::{App, BorrowAppContext as _, Global, SharedString, Subscription};
 pub use field::HotkeyField;
 pub use shortcut::Shortcut;
 
-use crate::preferences;
-
 /// Whether the hotkey works.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     /// Registering, or registering again after the desktop portal went
     /// away: pressing the keys does nothing until the portal answers.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only the portal waits")
-    )]
     Pending,
     /// Pressing these keys, one keycap each, opens the launcher.
     Active(Vec<SharedString>),
     /// The desktop keeps a shortcut for Hermit but has given it no keys.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only a desktop leaves it without keys")
-    )]
     Unassigned,
     /// No hotkey could be registered; why, in words for the user.
     Failed(SharedString),
@@ -55,15 +46,13 @@ pub enum Owner {
     /// The desktop (Linux). `configurable` when Hermit can open the
     /// desktop's dialog for changing it; otherwise the user goes to the
     /// desktop's shortcut settings themselves.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only Linux leaves the keys to the desktop")
-    )]
     Desktop { configurable: bool },
 }
 
 /// The registered hotkey, as a GPUI global.
 struct Hotkey {
+    /// The keys Hermit registers where it owns them; see [`shortcut`].
+    shortcut: Shortcut,
     status: Status,
     owner: Owner,
     backend: Backend,
@@ -80,7 +69,7 @@ enum Backend {
     #[cfg(not(target_os = "linux"))]
     None,
     /// Records what Hermit asked for; refuses the shortcuts in `taken`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Fake {
         taken: Vec<Shortcut>,
         registered: Option<Shortcut>,
@@ -106,7 +95,7 @@ impl Backend {
             }
             #[cfg(not(target_os = "linux"))]
             Self::None => Err("Global shortcuts aren't available.".into()),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             Self::Fake { taken, registered } => {
                 if taken.contains(shortcut) {
                     return Err("Couldn't use this shortcut.".into());
@@ -126,7 +115,7 @@ impl Backend {
             Self::Portal(_) => {}
             #[cfg(not(target_os = "linux"))]
             Self::None => {}
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             Self::Fake { registered, .. } => *registered = None,
         }
     }
@@ -140,7 +129,7 @@ impl Backend {
             Self::Native(_) => {}
             #[cfg(not(target_os = "linux"))]
             Self::None => {}
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             Self::Fake { .. } => {}
         }
     }
@@ -150,7 +139,11 @@ impl Backend {
 /// is pressed. When the hotkey cannot be registered, logs why and calls
 /// `on_unavailable` once on the main thread; on Linux that happens later, once the
 /// desktop portal has answered.
+///
+/// `shortcut` is the keys to register where Hermit owns them: the ones the
+/// user last recorded, or [`Shortcut::default_hotkey`].
 pub fn init(
+    shortcut: Shortcut,
     cx: &mut App,
     on_press: impl Fn(&mut App) + 'static,
     on_unavailable: impl FnOnce(&mut App) + 'static,
@@ -159,6 +152,7 @@ pub fn init(
     {
         let portal = portal::listen(cx, on_press, on_unavailable);
         cx.set_global(Hotkey {
+            shortcut,
             status: Status::Pending,
             // Until the portal says which version it speaks.
             owner: Owner::Desktop {
@@ -170,7 +164,6 @@ pub fn init(
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        let shortcut = preferences::get(cx).hotkey();
         let (backend, status) = match native::Registration::new(cx, on_press) {
             Ok(registration) => {
                 let mut backend = Backend::Native(registration);
@@ -193,6 +186,7 @@ pub fn init(
         };
         let failed = matches!(status, Status::Failed(_));
         cx.set_global(Hotkey {
+            shortcut,
             status,
             owner: Owner::Hermit,
             backend,
@@ -207,6 +201,7 @@ pub fn init(
         let _ = on_press;
         tracing::error!("global hotkeys are not supported on this platform");
         cx.set_global(Hotkey {
+            shortcut,
             status: Status::Failed("Global shortcuts aren't available.".into()),
             owner: Owner::Hermit,
             backend: Backend::None,
@@ -225,21 +220,30 @@ pub fn owner(cx: &App) -> Owner {
     cx.global::<Hotkey>().owner
 }
 
-/// Calls `on_change` whenever the hotkey's status or owner changes, for as
-/// long as the subscription is kept.
+/// The keys Hermit registers where it owns them ([`Owner::Hermit`]): those
+/// [`init`] was given, until the user records others. Where the desktop owns
+/// the keys, [`status`] has the ones it chose.
+pub fn shortcut(cx: &App) -> &Shortcut {
+    &cx.global::<Hotkey>().shortcut
+}
+
+/// Calls `on_change` whenever the hotkey's shortcut, status or owner changes,
+/// for as long as the subscription is kept.
 pub fn observe(cx: &mut App, on_change: impl FnMut(&mut App) + 'static) -> Subscription {
     cx.observe_global::<Hotkey>(on_change)
 }
 
-/// Makes `shortcut` the hotkey and saves it, when Hermit owns the keys. On
-/// failure the previous shortcut stays, and the error says why in words for
-/// the user.
+/// Makes `shortcut` the hotkey, when Hermit owns the keys. On failure the
+/// previous shortcut stays, and the error says why in words for the user.
+///
+/// Nothing is saved here: [`observe`] the hotkey to keep its [`shortcut`].
 pub fn set_shortcut(shortcut: Shortcut, cx: &mut App) -> Result<(), SharedString> {
     cx.update_global::<Hotkey, _>(|hotkey, _| hotkey.backend.register(&shortcut))?;
     tracing::info!("global hotkey changed to {shortcut}");
-    let keys = shortcut.keys();
-    preferences::update(cx, |preferences| preferences.set_hotkey(shortcut));
-    set_status(Status::Active(keys), cx);
+    cx.update_global::<Hotkey, _>(|hotkey, _| {
+        hotkey.status = Status::Active(shortcut.keys());
+        hotkey.shortcut = shortcut;
+    });
     Ok(())
 }
 
@@ -249,12 +253,12 @@ pub fn pause(cx: &mut App) {
     cx.update_global::<Hotkey, _>(|hotkey, _| hotkey.backend.unregister());
 }
 
-/// Registers the saved shortcut again after [`pause`].
+/// Registers the [`shortcut`] again after [`pause`].
 pub fn resume(cx: &mut App) {
     if owner(cx) != Owner::Hermit {
         return;
     }
-    let shortcut = preferences::get(cx).hotkey();
+    let shortcut = shortcut(cx).clone();
     let registered = cx.update_global::<Hotkey, _>(|hotkey, _| hotkey.backend.register(&shortcut));
     match registered {
         Ok(()) => set_status(Status::Active(shortcut.keys()), cx),
@@ -277,23 +281,24 @@ fn set_owner(owner: Owner, cx: &mut App) {
     cx.update_global::<Hotkey, _>(|hotkey, _| hotkey.owner = owner);
 }
 
-/// Sets up the hotkey as Hermit-owned with a backend that registers
-/// nothing, except that it refuses the shortcuts in `taken`.
-#[cfg(test)]
-pub fn init_for_test(taken: Vec<Shortcut>, cx: &mut App) {
-    let shortcut = preferences::get(cx).hotkey();
+/// Sets up the hotkey as Hermit-owned and registered as `shortcut`, with a
+/// backend that registers nothing, except that it refuses the shortcuts in
+/// `taken`.
+#[cfg(any(test, feature = "test-support"))]
+pub fn init_for_test(shortcut: Shortcut, taken: Vec<Shortcut>, cx: &mut App) {
     cx.set_global(Hotkey {
         status: Status::Active(shortcut.keys()),
         owner: Owner::Hermit,
         backend: Backend::Fake {
             taken,
-            registered: Some(shortcut),
+            registered: Some(shortcut.clone()),
         },
+        shortcut,
     });
 }
 
 /// The shortcut the test backend has registered; `None` while paused.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn registered_for_test(cx: &App) -> Option<Shortcut> {
     match &cx.global::<Hotkey>().backend {
         Backend::Fake { registered, .. } => registered.clone(),
@@ -302,7 +307,7 @@ pub fn registered_for_test(cx: &App) -> Option<Shortcut> {
 }
 
 /// Makes the desktop the owner of the keys, as on Linux.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn set_desktop_owned_for_test(status: Status, configurable: bool, cx: &mut App) {
     cx.update_global::<Hotkey, _>(|hotkey, _| {
         hotkey.status = status;
@@ -315,25 +320,23 @@ mod tests {
     use gpui_kit::TestAppContext;
 
     use super::{Shortcut, Status};
-    use crate::preferences::{self, Preferences};
 
     fn init(taken: &[&str], cx: &mut TestAppContext) {
         cx.update(|cx| {
-            preferences::init(Preferences::default(), None, cx);
             let taken = taken.iter().map(|text| text.parse().unwrap()).collect();
-            super::init_for_test(taken, cx);
+            super::init_for_test(Shortcut::default_hotkey(), taken, cx);
         });
     }
 
     #[gpui_kit::test]
-    fn a_new_shortcut_is_registered_and_saved(cx: &mut TestAppContext) {
+    fn a_new_shortcut_is_registered_and_kept(cx: &mut TestAppContext) {
         init(&[], cx);
         let shortcut: Shortcut = "ctrl-alt-k".parse().unwrap();
         cx.update(|cx| super::set_shortcut(shortcut.clone(), cx))
             .unwrap();
         cx.update(|cx| {
             assert_eq!(super::registered_for_test(cx), Some(shortcut.clone()));
-            assert_eq!(preferences::get(cx).hotkey(), shortcut);
+            assert_eq!(super::shortcut(cx), &shortcut);
             assert_eq!(super::status(cx), &Status::Active(shortcut.keys()));
         });
     }
@@ -346,7 +349,7 @@ mod tests {
         cx.update(|cx| {
             let default = Shortcut::default_hotkey();
             assert_eq!(super::registered_for_test(cx), Some(default.clone()));
-            assert_eq!(preferences::get(cx).hotkey(), default);
+            assert_eq!(super::shortcut(cx), &default);
         });
     }
 

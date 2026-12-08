@@ -1,0 +1,45 @@
+[package]
+name = "hermit-desktop"
+description = "Hermit's place on the desktop: start at login, the tray icon, one instance, its desktop entry"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# What other crates' tests set this one up with.
+test-support = []
+
+[dependencies]
+hermit-base.workspace = true
+
+anyhow.workspace = true
+futures.workspace = true
+gpui-kit.workspace = true
+png.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni.workspace = true
+rustix.workspace = true
+
+# Linux and macOS keep start at login in a file; Windows in the registry.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+dirs.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-service-management.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+tray-icon.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+hermit-base = { workspace = true, features = ["test-support"] }

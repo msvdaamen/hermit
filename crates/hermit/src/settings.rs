@@ -5,10 +5,12 @@ use gpui_kit::base::{Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::hotkey::HotkeyField;
-use crate::{autostart, preferences};
+use hermit_desktop::autostart;
+use hermit_hotkey::HotkeyField;
 use hermit_ui::components::{Switch, TitleBar};
 use hermit_ui::theme::ActiveTheme;
+
+use crate::preferences;
 
 actions!(
     settings,
@@ -403,8 +405,9 @@ mod tests {
     use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 
     use super::SettingsWindow;
-    use crate::autostart;
-    use crate::hotkey::{self, Shortcut, Status};
+    use hermit_desktop::autostart;
+    use hermit_hotkey::{self as hotkey, Shortcut, Status};
+
     use crate::preferences::{self, Preferences};
 
     fn open_count(cx: &mut TestAppContext) -> usize {
@@ -429,7 +432,8 @@ mod tests {
             preferences::init(Preferences::default(), None, cx);
             autostart::init_for_test(true, autostart_fails, cx);
             let taken = taken.iter().map(|text| text.parse().unwrap()).collect();
-            hotkey::init_for_test(taken, cx);
+            hotkey::init_for_test(preferences::get(cx).hotkey(), taken, cx);
+            preferences::save_hotkey_changes(cx);
             super::init(cx);
             super::show(cx);
             cx.global::<SettingsWindow>().handle

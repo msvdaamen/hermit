@@ -10,9 +10,10 @@ use gpui_kit::base::{Button as BaseButton, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{Owner, Shortcut, Status};
 use hermit_ui::components::{Button, Keycaps};
 use hermit_ui::theme::ActiveTheme;
+
+use super::{Owner, Shortcut, Status};
 
 /// The hotkey's keys, and the way to change them.
 pub struct HotkeyField {
@@ -115,7 +116,7 @@ impl HotkeyField {
         let focus_ring = theme.focus_ring_around();
         let keys = match super::status(cx) {
             Status::Active(keys) => keys.clone(),
-            _ => crate::preferences::get(cx).hotkey().keys(),
+            _ => super::shortcut(cx).keys(),
         };
         let content = if recording {
             div()

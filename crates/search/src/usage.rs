@@ -14,9 +14,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::{App, BorrowAppContext as _, Global};
 use serde::{Deserialize, Serialize};
 
-use super::ItemId;
 use hermit_base::private_path;
 use hermit_base::storage::{self, Saver};
+
+use crate::ItemId;
 
 const FILE_NAME: &str = "usage.json";
 
@@ -184,7 +185,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::{HALF_LIFE, Usage, contents, load, open};
-    use crate::search::{ItemId, ItemKind};
+    use crate::{ItemId, ItemKind};
     use hermit_base::storage::{TestDir, write_atomically};
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);

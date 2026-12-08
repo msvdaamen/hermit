@@ -3796,34 +3796,22 @@ name = "hermit"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "ashpd",
  "async-signal",
  "dirs 7.0.0",
  "dotenvy",
- "freedesktop-desktop-entry",
- "freedesktop-icons",
  "futures",
- "global-hotkey",
  "gpui-kit",
+ "hermit-apps",
  "hermit-base",
  "hermit-calculator",
+ "hermit-desktop",
+ "hermit-hotkey",
+ "hermit-search",
  "hermit-telemetry",
  "hermit-ui",
- "image",
- "ksni",
- "libc",
- "nucleo-matcher",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-service-management",
- "png 0.18.1",
- "rustix",
  "serde",
  "serde_json",
  "tracing",
- "tray-icon",
- "windows 0.62.2",
 ]
 
 [[package]]
@@ -3831,6 +3819,26 @@ name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
+
+[[package]]
+name = "hermit-apps"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "freedesktop-desktop-entry",
+ "freedesktop-icons",
+ "futures",
+ "gpui-kit",
+ "hermit-base",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rustix",
+ "tracing",
+ "windows 0.62.2",
+]
 
 [[package]]
 name = "hermit-base"
@@ -3861,12 +3869,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "hermit-desktop"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "dirs 7.0.0",
+ "futures",
+ "gpui-kit",
+ "hermit-base",
+ "ksni",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-service-management",
+ "png 0.18.1",
+ "rustix",
+ "tracing",
+ "tray-icon",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "hermit-hotkey"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "futures",
+ "global-hotkey",
+ "gpui-kit",
+ "hermit-base",
+ "hermit-desktop",
+ "hermit-ui",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "hermit-release"
 version = "0.0.0"
 dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "hermit-search"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "dirs 7.0.0",
+ "gpui-kit",
+ "hermit-apps",
+ "hermit-base",
+ "hermit-telemetry",
+ "hermit-ui",
+ "nucleo-matcher",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

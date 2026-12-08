@@ -1,9 +1,12 @@
-//! Installed applications: finding them and opening them.
+//! Installed applications: finding them, drawing their icons and opening them.
 //!
 //! Each platform has its own idea of an installed application: a `.desktop`
 //! entry on Linux, an `.app` bundle on macOS, a Start menu shortcut on Windows.
-//! [`discover`] reads them into [`Application`]s; [`Launch::open`] opens one.
+//! [`discover`] reads them into [`Application`]s, [`crisp_image`] draws an
+//! application's icon, and [`Launch::open`] opens one.
 
+mod crisp_image;
+mod icon_set;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -22,7 +25,8 @@ use std::path::Path;
 
 use gpui_kit::SharedString;
 
-use crate::icon_set::IconSet;
+pub use crate::crisp_image::crisp_image;
+pub use crate::icon_set::IconSet;
 
 /// An installed application, as the platform describes it.
 pub struct Application {
@@ -77,7 +81,7 @@ impl Launch {
     }
 
     /// Stands in for a real app in tests. Opening it fails on every platform.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn placeholder() -> Self {
         Self(platform::Launch::default())
     }
@@ -88,7 +92,7 @@ impl Launch {
 /// `path` is an ordinary image file.
 ///
 /// Blocks on the system, so call it off the main thread.
-pub fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
+fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
     platform::draw_icon(path, pixels)
 }
 

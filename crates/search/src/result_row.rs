@@ -1,4 +1,4 @@
-//! The rows of the launcher's result list.
+//! An item's row in the launcher's result list.
 
 use std::sync::Arc;
 
@@ -6,12 +6,13 @@ use gpui_kit::base::{TestSupportExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::crisp_image;
-use crate::search::SearchItem;
+use hermit_apps::crisp_image;
 use hermit_ui::theme::ActiveTheme;
 
-/// The icon's width and height. `apps` looks icons up for this size.
-pub const ICON_SIZE: Rems = Rems(1.5);
+use crate::SearchItem;
+
+/// The icon's width and height. `hermit_apps` looks icons up for this size.
+const ICON_SIZE: Rems = Rems(1.5);
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -131,34 +132,5 @@ impl RenderOnce for ResultRow {
             })
             .when_some(self.on_click, |row, on_click| row.on_click(on_click))
             .test_support()
-    }
-}
-
-/// Titles a section of the result list.
-#[derive(IntoElement)]
-pub struct ResultSectionHeader {
-    title: SharedString,
-}
-
-impl ResultSectionHeader {
-    pub fn new(title: impl Into<SharedString>) -> Self {
-        Self {
-            title: title.into(),
-        }
-    }
-}
-
-impl RenderOnce for ResultSectionHeader {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        // Sits on the bottom of its row, so the gap above it separates sections.
-        h_flex()
-            .size_full()
-            .items_end()
-            .px_2()
-            .pb_1()
-            .text_xs()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().muted_foreground)
-            .child(self.title)
     }
 }

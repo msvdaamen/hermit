@@ -8,9 +8,10 @@ use std::{env, fs, io};
 
 use anyhow::Context as _;
 
-use crate::desktop_entry::{escape_value, file_name, quote_exec_argument};
 use hermit_base::private_path;
 use hermit_base::storage::write_atomically;
+
+use crate::desktop_entry::{escape_value, file_name, quote_exec_argument};
 
 pub fn is_enabled() -> anyhow::Result<bool> {
     is_enabled_at(&entry_path()?)

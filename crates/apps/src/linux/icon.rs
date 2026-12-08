@@ -13,7 +13,7 @@ use super::{non_empty_var, trimmed};
 use crate::icon_set::IconSet;
 
 /// The size, in logical pixels, a result row draws an icon at:
-/// `components::result_row::ICON_SIZE` at the default text size.
+/// the icon size of the search crate's `ResultRow`, at the default text size.
 const ICON_SIZE: u16 = 24;
 
 /// The display scales icons are looked up for: themes draw an icon separately
