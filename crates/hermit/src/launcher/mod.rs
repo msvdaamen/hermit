@@ -1,6 +1,6 @@
 //! The launcher window: opened and closed by the global hotkey, it searches
 //! the [`Catalog`] as the user types and opens the selected result. Above
-//! the results, the [calculator](hermit_calculator) answers what it can;
+//! the results, the [calculator] answers what it can;
 //! choosing its answer copies it.
 
 mod results;

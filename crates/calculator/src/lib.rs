@@ -18,7 +18,9 @@ mod time_zones;
 use std::path::PathBuf;
 
 pub use answer_row::AnswerRow;
-pub use exchange_rates::{ExchangeRates, Fetch, Rates};
+pub use exchange_rates::ExchangeRates;
+#[cfg(any(test, feature = "test-support"))]
+pub use exchange_rates::{Fetch, Rates};
 use gpui_kit::{App, Global, SharedString};
 use jiff::ZonedDateTime;
 
@@ -94,17 +96,22 @@ impl Global for Calculator {}
 
 /// Sets up the calculator, with the last exchange rates known.
 pub fn init(cx: &mut App) {
-    init_with(
+    set_up(
         exchange_rates::file(),
         Some(exchange_rates::fetch_from_bank),
         cx,
     );
 }
 
-/// Sets up the calculator with exchange rates kept in `rates_file`, and
-/// fetched by `fetch_rates`; `None` for either keeps them in memory, or never
-/// fetches them, as in tests.
+/// Sets up the calculator for a test, with exchange rates kept in
+/// `rates_file` and fetched by `fetch_rates`; `None` for either keeps them in
+/// memory, or never fetches them.
+#[cfg(any(test, feature = "test-support"))]
 pub fn init_with(rates_file: Option<PathBuf>, fetch_rates: Option<Fetch>, cx: &mut App) {
+    set_up(rates_file, fetch_rates, cx);
+}
+
+fn set_up(rates_file: Option<PathBuf>, fetch_rates: Option<exchange_rates::Fetch>, cx: &mut App) {
     exchange_rates::init(rates_file, fetch_rates, cx);
     let mut context = fend_core::Context::new();
     context.set_exchange_rate_handler_v2(exchange_rates::handler(cx));
