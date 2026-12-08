@@ -2,7 +2,7 @@
 //! often and recently rank above the rest.
 //!
 //! Each open is worth 1 when it happens and half as much every
-//! [`HALF_LIFE`] after. An item's score is the sum of its opens, so it keeps
+//! `HALF_LIFE` after. An item's score is the sum of its opens, so it keeps
 //! one number and the time it was last brought up to date. The history stays
 //! on this computer, in a JSON file in the user's data directory, and is never
 //! sent anywhere.
@@ -63,8 +63,7 @@ impl Usage {
             .map_or(0., |opens| opens.score_at(unix_secs(now)))
     }
 
-    /// Counts an open of the item with `id` at `now`, then [tidies](Self::tidy)
-    /// the history.
+    /// Counts an open of the item with `id` at `now`, then tidies the history.
     pub fn record(&mut self, id: &ItemId, now: SystemTime) {
         self.tidy(now);
         let now = unix_secs(now);

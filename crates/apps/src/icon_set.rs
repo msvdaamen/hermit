@@ -6,8 +6,8 @@
 //! a set keeps every size found and each display picks its own.
 //!
 //! On macOS and Windows a set holds an app bundle or a shortcut instead,
-//! whose icon only the system can draw: show a set with [`crisp_image`](crate::crisp_image), never by
-//! reading its files directly.
+//! whose icon only the system can draw: show a set with
+//! [`crisp_image`](crate::crisp_image()), never by reading its files directly.
 
 use std::path::Path;
 use std::sync::Arc;

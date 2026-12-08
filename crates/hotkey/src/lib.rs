@@ -9,7 +9,7 @@
 //!
 //! [`init`] registers it and keeps it as a GPUI global, which the setup and
 //! settings windows read through [`status`] and [`owner`] and change through
-//! [`set_shortcut`] or [`configure`]. The app chooses the first [`shortcut`]
+//! [`set_shortcut`] or [`configure`]. The app chooses the first [`shortcut()`]
 //! and keeps the one the user records: [`observe`] says when it changed.
 
 mod field;
@@ -51,7 +51,7 @@ pub enum Owner {
 
 /// The registered hotkey, as a GPUI global.
 struct Hotkey {
-    /// The keys Hermit registers where it owns them; see [`shortcut`].
+    /// The keys Hermit registers where it owns them; see [`shortcut()`].
     shortcut: Shortcut,
     status: Status,
     owner: Owner,
@@ -236,7 +236,7 @@ pub fn observe(cx: &mut App, on_change: impl FnMut(&mut App) + 'static) -> Subsc
 /// Makes `shortcut` the hotkey, when Hermit owns the keys. On failure the
 /// previous shortcut stays, and the error says why in words for the user.
 ///
-/// Nothing is saved here: [`observe`] the hotkey to keep its [`shortcut`].
+/// Nothing is saved here: [`observe`] the hotkey to keep its [`shortcut()`].
 pub fn set_shortcut(shortcut: Shortcut, cx: &mut App) -> Result<(), SharedString> {
     cx.update_global::<Hotkey, _>(|hotkey, _| hotkey.backend.register(&shortcut))?;
     tracing::info!("global hotkey changed to {shortcut}");
@@ -253,7 +253,7 @@ pub fn pause(cx: &mut App) {
     cx.update_global::<Hotkey, _>(|hotkey, _| hotkey.backend.unregister());
 }
 
-/// Registers the [`shortcut`] again after [`pause`].
+/// Registers the [`shortcut()`] again after [`pause`].
 pub fn resume(cx: &mut App) {
     if owner(cx) != Owner::Hermit {
         return;

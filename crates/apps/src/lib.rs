@@ -2,7 +2,7 @@
 //!
 //! Each platform has its own idea of an installed application: a `.desktop`
 //! entry on Linux, an `.app` bundle on macOS, a Start menu shortcut on Windows.
-//! [`discover`] reads them into [`Application`]s, [`crisp_image`] draws an
+//! [`discover`] reads them into [`Application`]s, [`crisp_image()`] draws an
 //! application's icon, and [`Launch::open`] opens one.
 
 mod crisp_image;

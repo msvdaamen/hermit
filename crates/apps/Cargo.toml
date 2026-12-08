@@ -22,7 +22,6 @@ ashpd.workspace = true
 freedesktop-desktop-entry.workspace = true
 freedesktop-icons.workspace = true
 futures.workspace = true
-rustix.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
