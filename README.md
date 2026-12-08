@@ -165,7 +165,7 @@ The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Act
 
 ## Project structure
 
-Hermit is a Cargo workspace. The app is `crates/hermit`; what it shares with the crates around it sits in crates of its own, which show the others only what they declare `pub`. At the root, `cargo run` runs the app, and `cargo build`, `cargo test` and `cargo clippy` cover every crate in `crates/`; add `--workspace` to include `tools/` too.
+Hermit is a Cargo workspace. The app is `crates/hermit`. A feature is a crate of its own: it keeps its logic, its state and the rows or controls that show it, and offers the app an `init` and what to draw; the app decides where that goes. What features share sits in `ui`, `telemetry` and `base`. A crate shows the others only what it declares `pub`. At the root, `cargo run` runs the app, and `cargo build`, `cargo test` and `cargo clippy` cover every crate in `crates/`; add `--workspace` to include `tools/` too.
 
 ```
 Cargo.toml         # The workspace: its crates, and every dependency's version
@@ -180,9 +180,8 @@ crates/
       autostart/     # Starting at login: XDG autostart (Linux), launch agent (macOS), Run key (Windows)
       commands.rs    # Hermit's own commands, listed in the launcher beside applications
       search/        # What the launcher searches: the catalog of items and fuzzy ranking
-      calculator/    # Answers as you type: arithmetic, units, currencies, time zones and dates
       apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
-      components/    # The launcher's rows: results, answers, and icons drawn sharp
+      components/    # The launcher's result rows, and icons drawn sharp
       icon_set.rs    # An icon in each size its theme draws it at, so every display gets its own
       tray/          # Tray icon and menu: ksni (Linux), tray-icon crate (macOS, Windows)
       icon.rs        # Decodes the embedded app icon (assets/icon.png)
@@ -190,6 +189,7 @@ crates/
       termination.rs # Quits cleanly on SIGTERM and SIGINT
       hotkey/        # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
       desktop_entry.rs # Hermit's .desktop entry for the portal, written when no package installed one (Linux)
+  calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   ui/              # Hermit's look: theme, shared controls (search field, buttons, switch, keycaps, title bar) and embedded icons
   telemetry/       # tracing subscriber and Sentry
   base/            # Shared by every crate: the app id, the version, Hermit's files, and paths safe to log

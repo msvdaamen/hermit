@@ -4,8 +4,12 @@
 //!
 //! Queries are worked out on this computer and never sent anywhere. Only
 //! converting money needs the network, for the day's
-//! [exchange rates](exchange_rates).
+//! [exchange rates](ExchangeRates).
+//!
+//! [`init`] sets the calculator up, [`answer`] works a query out, and
+//! [`AnswerRow`] draws the answer; where it goes is up to the app.
 
+mod answer_row;
 mod dates;
 mod exchange_rates;
 mod math;
@@ -13,9 +17,10 @@ mod time_zones;
 
 use std::path::PathBuf;
 
+pub use answer_row::AnswerRow;
 pub use exchange_rates::ExchangeRates;
-#[cfg(test)]
-pub use exchange_rates::Rates;
+#[cfg(any(test, feature = "test-support"))]
+pub use exchange_rates::{Fetch, Rates};
 use gpui_kit::{App, Global, SharedString};
 use jiff::ZonedDateTime;
 
@@ -49,7 +54,8 @@ pub struct Answer {
 }
 
 impl Answer {
-    #[cfg(test)]
+    /// An answer as given, without working anything out.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(kind: AnswerKind, question: &str, value: &str, caption: Option<&str>) -> Self {
         Self {
             kind,
@@ -90,21 +96,22 @@ impl Global for Calculator {}
 
 /// Sets up the calculator, with the last exchange rates known.
 pub fn init(cx: &mut App) {
-    init_with(
+    set_up(
         exchange_rates::file(),
         Some(exchange_rates::fetch_from_bank),
         cx,
     );
 }
 
-/// Sets up the calculator with exchange rates kept in `rates_file`, and
-/// fetched by `fetch_rates`; `None` for either keeps them in memory, or never
-/// fetches them, as in tests.
-pub fn init_with(
-    rates_file: Option<PathBuf>,
-    fetch_rates: Option<exchange_rates::Fetch>,
-    cx: &mut App,
-) {
+/// Sets up the calculator for a test, with exchange rates kept in
+/// `rates_file` and fetched by `fetch_rates`; `None` for either keeps them in
+/// memory, or never fetches them.
+#[cfg(any(test, feature = "test-support"))]
+pub fn init_with(rates_file: Option<PathBuf>, fetch_rates: Option<Fetch>, cx: &mut App) {
+    set_up(rates_file, fetch_rates, cx);
+}
+
+fn set_up(rates_file: Option<PathBuf>, fetch_rates: Option<exchange_rates::Fetch>, cx: &mut App) {
     exchange_rates::init(rates_file, fetch_rates, cx);
     let mut context = fend_core::Context::new();
     context.set_exchange_rate_handler_v2(exchange_rates::handler(cx));

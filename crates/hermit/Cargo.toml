@@ -7,26 +7,25 @@ publish.workspace = true
 
 [dependencies]
 hermit-base.workspace = true
+hermit-calculator.workspace = true
 hermit-telemetry.workspace = true
 hermit-ui.workspace = true
 
 anyhow.workspace = true
 dirs.workspace = true
 dotenvy.workspace = true
-fend-core.workspace = true
 futures.workspace = true
 gpui-kit.workspace = true
 image.workspace = true
-jiff.workspace = true
 nucleo-matcher.workspace = true
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-ureq.workspace = true
 
 [dev-dependencies]
 hermit-base = { workspace = true, features = ["test-support"] }
+hermit-calculator = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

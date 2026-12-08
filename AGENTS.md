@@ -30,6 +30,10 @@ in `crates/` (README.md lists them), and the release tool is `tools/release`.
 Dependency versions are set once, in the root `Cargo.toml`'s `[workspace.dependencies]`; a crate
 takes what it uses with `name.workspace = true`.
 
+A feature crate, such as `crates/calculator`, owns its logic, its GPUI state and the rows or
+controls that show it, and never depends on the app or on another feature. The app
+(`crates/hermit`) starts it and decides where what it draws goes.
+
 What a crate offers other crates' tests (a fake backend, a temporary folder) sits behind its
 `test-support` feature, as `#[cfg(any(test, feature = "test-support"))]`, and the crates that test
 with it turn the feature on under `[dev-dependencies]`. A release build has none of it.
