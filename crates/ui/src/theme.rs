@@ -3,6 +3,7 @@
 
 use gpui_kit::*;
 
+#[non_exhaustive]
 pub struct Theme {
     /// The launcher's glass. Translucent, so the blurred desktop shows
     /// through, and lighter at the top, as if lit from above. Dark enough that

@@ -12,7 +12,7 @@ use gpui_kit::{App, BorrowAppContext as _, Global, Subscription};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::hotkey::Shortcut;
-use crate::storage::{self, Saver};
+use hermit_base::storage::{self, Saver};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -44,7 +44,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    /// Whether Hermit sends telemetry; see [`crate::telemetry`].
+    /// Whether Hermit sends telemetry; see [`hermit_telemetry`].
     pub fn telemetry(&self) -> bool {
         self.telemetry
     }
@@ -181,7 +181,7 @@ fn contents(preferences: &Preferences) -> Vec<u8> {
 mod tests {
     use super::{Preferences, contents, load};
     use crate::hotkey::Shortcut;
-    use crate::storage::{TestDir, write_atomically};
+    use hermit_base::storage::{TestDir, write_atomically};
 
     #[test]
     fn a_missing_file_means_the_defaults() {

@@ -234,7 +234,7 @@ async fn bind() -> anyhow::Result<(Binding, Status)> {
     if let Err(error) = crate::desktop_entry::ensure_installed() {
         tracing::warn!("could not install the desktop entry: {error:#}");
     }
-    let app_id: AppID = crate::APP_ID.parse()?;
+    let app_id: AppID = hermit_base::APP_ID.parse()?;
     if let Err(error) = register_host_app_with_connection(connection.clone(), app_id).await {
         // Older portals lack the registry; some desktops then still bind the shortcut
         // under an empty app id, while KDE refuses it with "An app id is required".

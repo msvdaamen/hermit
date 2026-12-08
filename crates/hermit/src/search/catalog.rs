@@ -8,7 +8,7 @@ use gpui_kit::*;
 use super::{ItemKind, SearchItem};
 use crate::apps;
 use crate::commands::Command;
-use crate::telemetry::metrics;
+use hermit_telemetry::metrics;
 
 /// Every item the launcher can find. Observe it to learn when a source has
 /// been rescanned.

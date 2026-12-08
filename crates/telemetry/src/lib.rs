@@ -15,16 +15,17 @@
 //! settings window, which takes effect at once through [`TelemetrySwitch`].
 //!
 //! Sent data must not identify the user: log file system paths through
-//! [`private_path`].
+//! [`hermit_base::private_path`].
 
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::Context as _;
+use hermit_base::PrivatePath;
 use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
 use sentry::protocol::{DebugImage, Event};
 use sentry::transports::DefaultTransportFactory;
@@ -50,6 +51,10 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Stderr filter when `RUST_LOG` is unset.
 const DEFAULT_LOG_FILTER: &str = "hermit=info";
+
+/// What the targets of Hermit's own spans and events start with: the app is
+/// the `hermit` crate, and every other crate of Hermit's is named `hermit_…`.
+const OWN_TARGETS: &str = "hermit";
 
 /// Keeps the Sentry client running; dropping it flushes and stops it.
 #[must_use = "telemetry stops when this is dropped"]
@@ -174,38 +179,6 @@ pub fn init(sending: bool) -> Telemetry {
     Telemetry { client, switch }
 }
 
-/// Formats `path` with the user's home directory replaced by `~`, so log lines
-/// (which are sent) do not carry the user name.
-pub fn private_path(path: &Path) -> PrivatePath<'_> {
-    PrivatePath {
-        path,
-        home: std::env::home_dir(),
-    }
-}
-
-/// A path that displays without the user's home directory; see [`private_path`].
-pub struct PrivatePath<'a> {
-    path: &'a Path,
-    home: Option<PathBuf>,
-}
-
-impl fmt::Display for PrivatePath<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let relative = self
-            .home
-            .as_deref()
-            .filter(|home| !home.as_os_str().is_empty())
-            .and_then(|home| self.path.strip_prefix(home).ok());
-        match relative {
-            Some(relative) if relative.as_os_str().is_empty() => f.write_str("~"),
-            Some(relative) => {
-                write!(f, "~{}{}", std::path::MAIN_SEPARATOR, relative.display())
-            }
-            None => self.path.display().fmt(f),
-        }
-    }
-}
-
 /// Product metrics, sent to Sentry. `tracing` has no metrics API, so these are the
 /// one kind of telemetry not recorded through it. They do nothing while telemetry is
 /// off.
@@ -261,7 +234,7 @@ fn traces_sample_rate() -> f32 {
 /// Hermit's own spans and events at `level` and above. Sending other crates' events
 /// would also send the HTTP client's diagnostics about sending them.
 fn own(level: Level) -> Targets {
-    Targets::new().with_target(env!("CARGO_CRATE_NAME"), level)
+    Targets::new().with_target(OWN_TARGETS, level)
 }
 
 /// Where the DSN came from.
@@ -303,7 +276,7 @@ fn resolve_dsn(
 fn client_options(dsn: Dsn, switch: &TelemetrySwitch) -> ClientOptions {
     let sending = switch.sending.load(Ordering::Relaxed);
     let mut options = ClientOptions::new()
-        .release(format!("hermit@{}", crate::VERSION))
+        .release(format!("hermit@{}", hermit_base::VERSION))
         .server_name(SERVICE_NAME)
         .send_default_pii(false)
         // One session per run, for crash-free rates per release. A run that starts
@@ -320,7 +293,7 @@ fn client_options(dsn: Dsn, switch: &TelemetrySwitch) -> ClientOptions {
     options.transport = Some(Arc::new(GatedTransportFactory {
         sending: switch.sending.clone(),
     }));
-    if std::env::var_os("SENTRY_ENVIRONMENT").is_none() && is_nightly(crate::VERSION) {
+    if std::env::var_os("SENTRY_ENVIRONMENT").is_none() && is_nightly(hermit_base::VERSION) {
         options.environment = Some("nightly".into());
     }
     options
@@ -378,11 +351,9 @@ fn is_nightly(version: &str) -> bool {
 fn scrub_event(mut event: Event<'static>, home: Option<&Path>) -> Event<'static> {
     for image in &mut event.debug_meta.to_mut().images {
         if let DebugImage::Symbolic(image) = image {
-            image.name = PrivatePath {
-                path: Path::new(&image.name),
-                home: home.map(Path::to_path_buf),
-            }
-            .to_string();
+            image.name =
+                PrivatePath::with_home(Path::new(&image.name), home.map(Path::to_path_buf))
+                    .to_string();
         }
     }
     event
@@ -395,7 +366,7 @@ mod tests {
 
     use sentry::{Envelope, Transport};
 
-    use super::{DsnSource, GatedTransport, TelemetrySwitch, is_nightly, resolve_dsn};
+    use super::{DsnSource, GatedTransport, TelemetrySwitch, is_nightly, own, resolve_dsn};
 
     #[derive(Default)]
     struct CountingTransport {
@@ -406,6 +377,18 @@ mod tests {
         fn send_envelope(&self, _: Envelope) {
             self.sent.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn hermits_own_events_are_those_of_its_crates() {
+        let own = own(tracing::Level::INFO);
+        let info = tracing::Level::INFO;
+        // The app, and a crate of Hermit's.
+        assert!(own.would_enable("hermit", &info));
+        assert!(own.would_enable("hermit_search::catalog", &info));
+        // The HTTP client that sends the events.
+        assert!(!own.would_enable("ureq::run", &info));
+        assert!(!own.would_enable("hermit", &tracing::Level::DEBUG));
     }
 
     #[test]
@@ -481,11 +464,11 @@ mod tests {
     /// Unix paths only: on Windows, the part after `~` is joined with `\`.
     #[cfg(unix)]
     mod paths {
-        use std::path::{Path, PathBuf};
+        use std::path::Path;
 
         use sentry::protocol::{DebugImage, DebugMeta, Event, SymbolicDebugImage};
 
-        use super::super::{PrivatePath, scrub_event};
+        use super::super::scrub_event;
 
         #[test]
         fn crash_reports_hide_home_directory() {
@@ -523,32 +506,6 @@ mod tests {
                 })
                 .collect();
             assert_eq!(names, ["~/.local/bin/hermit", "/usr/lib/libc.so.6"]);
-        }
-
-        fn private(path: &str, home: &str) -> String {
-            PrivatePath {
-                path: Path::new(path),
-                home: Some(PathBuf::from(home)),
-            }
-            .to_string()
-        }
-
-        #[test]
-        fn private_path_hides_home_directory() {
-            assert_eq!(
-                private("/home/alice/.local/share/applications", "/home/alice"),
-                "~/.local/share/applications"
-            );
-            assert_eq!(private("/home/alice", "/home/alice"), "~");
-        }
-
-        #[test]
-        fn private_path_keeps_paths_outside_home() {
-            assert_eq!(
-                private("/run/user/1000/hermit.lock", "/home/alice"),
-                "/run/user/1000/hermit.lock"
-            );
-            assert_eq!(private("/home/alice2/x", "/home/alice"), "/home/alice2/x");
         }
     }
 }

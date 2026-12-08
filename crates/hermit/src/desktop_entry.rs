@@ -10,7 +10,7 @@ use std::{env, fs};
 
 use anyhow::Context as _;
 
-use crate::telemetry::private_path;
+use hermit_base::private_path;
 
 /// How every entry Hermit writes starts, so it can tell its own from one the user wrote.
 const GENERATED_HEADER: &str = "[Desktop Entry]\n\
@@ -76,7 +76,7 @@ fn write_if_changed(path: &Path, contents: &[u8]) -> anyhow::Result<bool> {
 }
 
 pub fn file_name() -> String {
-    format!("{}.desktop", crate::APP_ID)
+    format!("{}.desktop", hermit_base::APP_ID)
 }
 
 /// Where the hicolor theme, which every icon theme falls back to, looks for
@@ -84,7 +84,7 @@ pub fn file_name() -> String {
 fn icon_path(data_home: &Path) -> PathBuf {
     data_home
         .join("icons/hicolor/scalable/apps")
-        .join(format!("{}.svg", crate::APP_ID))
+        .join(format!("{}.svg", hermit_base::APP_ID))
 }
 
 /// `icon` is an absolute path, which desktops read without searching (and

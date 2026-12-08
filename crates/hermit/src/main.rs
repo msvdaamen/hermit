@@ -2,7 +2,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod apps;
-mod assets;
 mod autostart;
 mod calculator;
 mod commands;
@@ -18,24 +17,12 @@ mod preferences;
 mod search;
 mod settings;
 mod single_instance;
-mod storage;
-mod telemetry;
 mod termination;
-mod theme;
 mod tray;
 
 use gpui_kit::*;
-
-/// Reverse-DNS application id, shared by the window and the desktop portal.
-pub const APP_ID: &str = "dev.hermit.Hermit";
-
-/// Hermit's version. The release workflow sets `HERMIT_VERSION` from the release's
-/// tag, like `1.2.3` or a nightly's `1.2.4-nightly29853462`; other builds use
-/// Cargo.toml's placeholder.
-pub const VERSION: &str = match option_env!("HERMIT_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
+use hermit_base::private_path;
+use hermit_ui::theme;
 
 /// Keeps the tray icon visible for the lifetime of the application.
 struct TrayRegistration {
@@ -66,7 +53,7 @@ fn main() {
         None => preferences::Preferences::default(),
     };
 
-    let telemetry = telemetry::init(preferences.telemetry());
+    let telemetry = hermit_telemetry::init(preferences.telemetry());
     let telemetry_switch = telemetry.switch();
 
     match loaded {
@@ -79,7 +66,7 @@ fn main() {
 
     match dotenv {
         Some(Ok(path)) => {
-            tracing::info!("loaded settings from {}", telemetry::private_path(&path));
+            tracing::info!("loaded settings from {}", private_path(&path));
         }
         Some(Err(error)) if !error.not_found() => {
             tracing::warn!("could not load .env: {error}");
@@ -115,7 +102,7 @@ fn main() {
     };
 
     application()
-        .with_assets(assets::Assets)
+        .with_assets(hermit_ui::Assets)
         // Hermit lives in the background: closing the launcher must not quit the app.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {

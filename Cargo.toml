@@ -23,6 +23,12 @@ codegen-units = 1
 # Every dependency's version is set here, once; a crate takes what it uses
 # with `name.workspace = true`.
 [workspace.dependencies]
+# Hermit's own crates. `crates/hermit` is the app that puts them together;
+# README.md says what each is for.
+hermit-base = { path = "crates/base" }
+hermit-telemetry = { path = "crates/telemetry" }
+hermit-ui = { path = "crates/ui" }
+
 anyhow = "1.0.105"
 dirs = "7.0.0"
 dotenvy = "0.15.7"

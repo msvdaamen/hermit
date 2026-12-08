@@ -16,11 +16,11 @@ use gpui_kit::base::{TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::components::{Button, ButtonVariant, Keycaps, Switch, TitleBar};
 use crate::hotkey::{self, HotkeyField, Owner, Status};
 use crate::settings::{HOTKEY, HOTKEY_DESCRIPTION, START_AT_LOGIN, START_AT_LOGIN_DESCRIPTION};
-use crate::theme::ActiveTheme;
 use crate::{autostart, preferences};
+use hermit_ui::components::{Button, ButtonVariant, Keycaps, Switch, TitleBar};
+use hermit_ui::theme::ActiveTheme;
 
 actions!(
     onboarding,
@@ -148,7 +148,7 @@ fn window_options(cx: &App) -> WindowOptions {
         window_decorations: Some(WindowDecorations::Server),
         // The settings window's glass: see `Theme::surface`.
         window_background: WindowBackgroundAppearance::Blurred,
-        app_id: Some(crate::APP_ID.to_owned()),
+        app_id: Some(hermit_base::APP_ID.to_owned()),
         ..WindowOptions::default()
     }
 }
@@ -665,7 +665,7 @@ mod tests {
     fn open_with(autostart_fails: bool, cx: &mut TestAppContext) -> AnyWindowHandle {
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::theme::init(cx);
+            hermit_ui::theme::init(cx);
             preferences::init(Preferences::default(), None, cx);
             autostart::init_for_test(false, autostart_fails, cx);
             hotkey::init_for_test(Vec::new(), cx);
@@ -829,7 +829,7 @@ mod tests {
     fn a_returning_user_starts_from_the_systems_setting(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::theme::init(cx);
+            hermit_ui::theme::init(cx);
             preferences::init_returning_for_test(Preferences::default(), cx);
             autostart::init_for_test(false, false, cx);
             hotkey::init_for_test(Vec::new(), cx);
@@ -864,7 +864,7 @@ mod tests {
     fn setup_does_not_open_once_done(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::theme::init(cx);
+            hermit_ui::theme::init(cx);
             let mut preferences = Preferences::default();
             preferences.set_onboarded(true);
             preferences::init(preferences, None, cx);

@@ -17,7 +17,7 @@ use freedesktop_desktop_entry::{DesktopEntry, Iter as DesktopEntryPaths, get_lan
 use gpui_kit::SharedString;
 
 use super::Application;
-use crate::telemetry::private_path;
+use hermit_base::private_path;
 
 /// Terminal emulators that can run a `Terminal=true` app, most preferred first,
 /// with the arguments that come before the command to run.
