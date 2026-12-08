@@ -1,5 +1,5 @@
 //! What every part of Hermit shares: its app id and version, where it keeps
-//! its [files](storage), and how it logs their [paths](private_path).
+//! its [files](storage), and how it logs their [paths](private_path()).
 
 mod private_path;
 pub mod storage;
