@@ -1,0 +1,51 @@
+[package]
+name = "hermit"
+description = "The app: a keyboard-driven launcher"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true
+dotenvy.workspace = true
+fend-core.workspace = true
+futures.workspace = true
+gpui-kit.workspace = true
+image.workspace = true
+jiff.workspace = true
+nucleo-matcher.workspace = true
+png.workspace = true
+sentry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+freedesktop-desktop-entry.workspace = true
+freedesktop-icons.workspace = true
+ksni.workspace = true
+rustix.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+objc2-service-management.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+async-signal.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+global-hotkey.workspace = true
+tray-icon.workspace = true

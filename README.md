@@ -112,7 +112,7 @@ Only one Hermit runs at a time: starting it again while it is running just exits
 
 ### Telemetry
 
-Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. Code records spans and events with [`tracing`](https://docs.rs/tracing); `src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
+Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. Code records spans and events with [`tracing`](https://docs.rs/tracing); `crates/hermit/src/telemetry.rs` routes them to Sentry, and is the only place that uses the Sentry SDK. Metrics go through `telemetry::metrics`, because `tracing` has no metrics API.
 
 About the machine, Hermit sends the app version, OS and version, and CPU architecture; it does not send the host name or IP address. File paths in log lines and crash reports show the home directory as `~`, so user names are not sent.
 
@@ -159,45 +159,50 @@ It runs two ways, both from `main`:
 
 The version comes from the tags. `Cargo.toml`'s version stays `0.0.0`; the workflow sets `HERMIT_VERSION`, which Hermit reports to Sentry (as release `hermit@<version>`, in environment `nightly` for nightlies). A build is tagged only once every installer is built, so a failed one leaves no tag.
 
-Each build's release notes list its changes since the build before it on its channel (the last nightly, or the last release), grouped into breaking changes, new, fixes, performance and other changes. They come from the squashed pull requests' [Conventional Commits](https://www.conventionalcommits.org) titles, which the PR title check enforces (see [AGENTS.md](AGENTS.md)); `crates/release` reads them. Every release also carries `changelog.json`, the changes of every version on its channel so far, which the next build adds to.
+Each build's release notes list its changes since the build before it on its channel (the last nightly, or the last release), grouped into breaking changes, new, fixes, performance and other changes. They come from the squashed pull requests' [Conventional Commits](https://www.conventionalcommits.org) titles, which the PR title check enforces (see [AGENTS.md](AGENTS.md)); `tools/release` reads them. Every release also carries `changelog.json`, the changes of every version on its channel so far, which the next build adds to.
 
 The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Actions → Variables) is compiled into every build as `HERMIT_SENTRY_DSN`, and a build fails without it.
 
 ## Project structure
 
+Hermit is a Cargo workspace. At the root, `cargo run` runs the app, and `cargo build`, `cargo test` and `cargo clippy` cover every crate in `crates/`; add `--workspace` to include `tools/` too.
+
 ```
-src/
-  main.rs        # Application entry point
-  launcher/      # The launcher window, toggled by the hotkey, and its result list
-  settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
-  onboarding.rs  # The setup window shown on the first start: hotkey and start at login
-  preferences.rs # What the user chose in settings, kept in a JSON file
-  autostart/     # Starting at login: XDG autostart (Linux), launch agent (macOS), Run key (Windows)
-  commands.rs    # Hermit's own commands, listed in the launcher beside applications
-  search/        # What the launcher searches: the catalog of items and fuzzy ranking
-  calculator/    # Answers as you type: arithmetic, units, currencies, time zones and dates
-  apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
-  components/    # Shared controls: search field, result rows, buttons, switch, keycaps, title bar
-  icon_set.rs    # An icon in each size its theme draws it at, so every display gets its own
-  assets.rs      # Embedded icons: gpui-kit's set plus the extra Lucide icons Hermit uses
-  theme.rs       # Colors, radii and other look-and-feel tokens
-  tray/          # Tray icon and menu: ksni (Linux), tray-icon crate (macOS, Windows)
-  icon.rs        # Decodes the embedded app icon (assets/icon.png)
-  single_instance.rs  # Lock file that keeps a second Hermit from starting
-  termination.rs # Quits cleanly on SIGTERM and SIGINT
-  hotkey/        # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
-  desktop_entry.rs # Hermit's .desktop entry for the portal, written when no package installed one (Linux)
-  telemetry.rs   # tracing subscriber and Sentry
-assets/
-  icon.svg       # App and tray icon (source)
-  icon.png       # 64px render of icon.svg, embedded in the binary
+Cargo.toml         # The workspace: its crates, and every dependency's version
 crates/
-  release/       # Versions and changelog for the release workflow (`cargo run -p hermit-release`)
+  hermit/          # The app (the `hermit` binary)
+    src/
+      main.rs        # Application entry point
+      launcher/      # The launcher window, toggled by the hotkey, and its result list
+      settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
+      onboarding.rs  # The setup window shown on the first start: hotkey and start at login
+      preferences.rs # What the user chose in settings, kept in a JSON file
+      autostart/     # Starting at login: XDG autostart (Linux), launch agent (macOS), Run key (Windows)
+      commands.rs    # Hermit's own commands, listed in the launcher beside applications
+      search/        # What the launcher searches: the catalog of items and fuzzy ranking
+      calculator/    # Answers as you type: arithmetic, units, currencies, time zones and dates
+      apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
+      components/    # Shared controls: search field, result rows, buttons, switch, keycaps, title bar
+      icon_set.rs    # An icon in each size its theme draws it at, so every display gets its own
+      assets.rs      # Embedded icons: gpui-kit's set plus the extra Lucide icons Hermit uses
+      theme.rs       # Colors, radii and other look-and-feel tokens
+      tray/          # Tray icon and menu: ksni (Linux), tray-icon crate (macOS, Windows)
+      icon.rs        # Decodes the embedded app icon (assets/icon.png)
+      single_instance.rs  # Lock file that keeps a second Hermit from starting
+      termination.rs # Quits cleanly on SIGTERM and SIGINT
+      hotkey/        # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
+      desktop_entry.rs # Hermit's .desktop entry for the portal, written when no package installed one (Linux)
+      telemetry.rs   # tracing subscriber and Sentry
+tools/
+  release/         # Versions and changelog for the release workflow (`cargo run -p hermit-release`)
+assets/
+  icon.svg         # App and tray icon (source)
+  icon.png         # 64px render of icon.svg, embedded in the binary
 packaging/
-  linux/         # Desktop entry, nfpm config (deb, rpm, Arch) and tarball script
-  macos/         # Hermit.app and .dmg script, and the 1024px icon it is made from
-  windows/       # Inno Setup installer script and the .ico
-.agents/skills/  # Agent skills for AI coding assistants (gpui-kit guides)
+  linux/           # Desktop entry, nfpm config (deb, rpm, Arch) and tarball script
+  macos/           # Hermit.app and .dmg script, and the 1024px icon it is made from
+  windows/         # Inno Setup installer script and the .ico
+.agents/skills/    # Agent skills for AI coding assistants (gpui-kit guides)
 ```
 
 ## Contributing

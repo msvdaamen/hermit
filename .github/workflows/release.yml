@@ -7,7 +7,7 @@ name: Release
 # from the tags: Cargo.toml's stays at 0.0.0, and HERMIT_VERSION sets it at build.
 #
 # Each build publishes changelog.json: its changes since the build before it on its
-# channel, from the commits' Conventional Commits titles (see crates/release), added
+# channel, from the commits' Conventional Commits titles (see tools/release), added
 # to that build's.
 on:
   schedule:
@@ -78,8 +78,8 @@ jobs:
           # last nightly, as a merge that only touches docs doesn't need one.
           previous=$(release previous "$version")
           if [[ "$EVENT" == schedule && -n "$previous" ]] \
-            && git diff --quiet "$previous" HEAD -- src assets Cargo.toml Cargo.lock packaging \
-              .github/workflows/release.yml
+            && git diff --quiet "$previous" HEAD -- crates assets Cargo.toml Cargo.lock \
+              packaging .github/workflows/release.yml
           then
             echo "Nothing to build: the code is as it was in $previous."
             echo "skip=true" >>"$GITHUB_OUTPUT"
