@@ -20,5 +20,11 @@ title workflow checks titles with `cargo run -q -p hermit-release -- check-title
 ## Versions
 
 The version comes from the release's git tag, not from `Cargo.toml`, whose version stays `0.0.0`.
-The release workflow sets `HERMIT_VERSION` at build time, which `crate::VERSION` reads. Don't bump
-`Cargo.toml`'s version.
+The release workflow sets `HERMIT_VERSION` at build time, which the app's `VERSION`
+(`crates/hermit/src/main.rs`) reads. Don't bump the version in the root `Cargo.toml`.
+
+## Workspace
+
+Hermit is a Cargo workspace: the app is `crates/hermit`, and the release tool is `tools/release`.
+Dependency versions are set once, in the root `Cargo.toml`'s `[workspace.dependencies]`; a crate
+takes what it uses with `name.workspace = true`.

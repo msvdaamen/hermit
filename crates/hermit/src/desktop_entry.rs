@@ -21,7 +21,7 @@ const GENERATED_HEADER: &str = "[Desktop Entry]\n\
 
 /// The icon the generated entry points to. A package installs the same file
 /// in the system's icon theme.
-const ICON_SVG: &[u8] = include_bytes!("../assets/icon.svg");
+const ICON_SVG: &[u8] = include_bytes!("../../../assets/icon.svg");
 
 /// Makes sure the portal finds a desktop entry for Hermit.
 ///

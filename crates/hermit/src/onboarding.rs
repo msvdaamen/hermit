@@ -36,7 +36,7 @@ const TITLE: &str = "Welcome to Hermit";
 
 /// Hermit's icon, shown on the welcome step. An SVG, so it stays sharp at
 /// any display scale.
-const ICON_SVG: &[u8] = include_bytes!("../assets/icon.svg");
+const ICON_SVG: &[u8] = include_bytes!("../../../assets/icon.svg");
 
 /// How long a step takes to fade in.
 const STEP_FADE: Duration = Duration::from_millis(240);

@@ -1,15 +1,15 @@
 [package]
 name = "hermit-release"
 description = "Hermit's versions and changelog, for the release workflow"
-version = "0.0.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "release"
 path = "src/main.rs"
 
 [dependencies]
-anyhow = "1.0.105"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use anyhow::Context as _;
 
-const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
 
 /// A decoded image: 8-bit RGBA pixels, row by row.
 pub struct RgbaImage {
