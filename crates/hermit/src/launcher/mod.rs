@@ -1,6 +1,6 @@
 //! The launcher window: opened and closed by the global hotkey, it searches
 //! the [`Catalog`] as the user types and opens the selected result. Above
-//! the results, the [calculator](crate::calculator) answers what it can;
+//! the results, the [calculator](hermit_calculator) answers what it can;
 //! choosing its answer copies it.
 
 mod results;
@@ -16,10 +16,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use self::results::{Results, Row, Selection};
-use crate::calculator::{self, Answer, ExchangeRates};
+use hermit_calculator::{self as calculator, Answer, AnswerRow, ExchangeRates};
 use hermit_ui::components::CommandInput;
 
-use crate::components::{AnswerRow, ResultRow, ResultSectionHeader};
+use crate::components::{ResultRow, ResultSectionHeader};
 use crate::search::{self, Catalog, ItemId, Ranker};
 use hermit_telemetry::metrics;
 use hermit_ui::theme::ActiveTheme;
@@ -662,9 +662,9 @@ mod tests {
 
     use super::LauncherView;
     use crate::apps::Launch;
-    use crate::calculator::Rates;
     use crate::commands::Command;
     use crate::search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
+    use hermit_calculator::Rates;
 
     fn app(title: &str) -> Arc<SearchItem> {
         Arc::new(SearchItem::new(
@@ -709,7 +709,7 @@ mod tests {
             super::init(cx);
             crate::preferences::init(Default::default(), None, cx);
             crate::search::usage::init(None, cx);
-            crate::calculator::init_with(None, Some(fetch_rates), cx);
+            hermit_calculator::init_with(None, Some(fetch_rates), cx);
             crate::autostart::init_for_test(false, false, cx);
             crate::hotkey::init_for_test(Vec::new(), cx);
             crate::settings::init(cx);

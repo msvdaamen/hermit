@@ -7,16 +7,17 @@ use gpui_kit::base::{TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::calculator::Answer;
 use hermit_ui::theme::ActiveTheme;
+
+use crate::Answer;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The question and its answer side by side, large enough to read at a
 /// glance, with what the answer means beneath it.
 ///
-/// Like a [`ResultRow`](super::ResultRow), it never takes focus: the search
-/// field keeps it, and the owner moves the selection from the keyboard.
+/// Like the launcher's other rows, it never takes focus: the search field
+/// keeps it, and the owner moves the selection from the keyboard.
 #[derive(IntoElement)]
 pub struct AnswerRow {
     answer: Arc<Answer>,

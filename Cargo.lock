@@ -3800,17 +3800,16 @@ dependencies = [
  "async-signal",
  "dirs 7.0.0",
  "dotenvy",
- "fend-core",
  "freedesktop-desktop-entry",
  "freedesktop-icons",
  "futures",
  "global-hotkey",
  "gpui-kit",
  "hermit-base",
+ "hermit-calculator",
  "hermit-telemetry",
  "hermit-ui",
  "image",
- "jiff",
  "ksni",
  "libc",
  "nucleo-matcher",
@@ -3824,7 +3823,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "tray-icon",
- "ureq",
  "windows 0.62.2",
 ]
 
@@ -3843,6 +3841,23 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "hermit-calculator"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "dirs 7.0.0",
+ "fend-core",
+ "gpui-kit",
+ "hermit-base",
+ "hermit-ui",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tracing",
+ "ureq",
 ]
 
 [[package]]

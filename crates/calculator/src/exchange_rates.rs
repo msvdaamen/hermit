@@ -42,7 +42,8 @@ pub struct Rates {
 }
 
 impl Rates {
-    #[cfg(test)]
+    /// Rates fetched just now, set by the bank on `date`.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(date: &str, per_euro: &[(&str, f64)]) -> Self {
         Self {
             date: date.to_owned(),

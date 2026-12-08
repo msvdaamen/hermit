@@ -3,7 +3,6 @@
 
 mod apps;
 mod autostart;
-mod calculator;
 mod commands;
 mod components;
 #[cfg(target_os = "linux")]
@@ -132,7 +131,7 @@ fn main() {
             });
             theme::init(cx);
             search::init(cx);
-            calculator::init(cx);
+            hermit_calculator::init(cx);
             launcher::init(cx);
             settings::init(cx);
             onboarding::init(cx);

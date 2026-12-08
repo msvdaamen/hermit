@@ -26,6 +26,7 @@ codegen-units = 1
 # Hermit's own crates. `crates/hermit` is the app that puts them together;
 # README.md says what each is for.
 hermit-base = { path = "crates/base" }
+hermit-calculator = { path = "crates/calculator" }
 hermit-telemetry = { path = "crates/telemetry" }
 hermit-ui = { path = "crates/ui" }
 

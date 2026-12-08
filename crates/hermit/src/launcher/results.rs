@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use crate::calculator::Answer;
 use crate::search::{ItemId, MatchText, Ranker, SearchItem};
+use hermit_calculator::Answer;
 
 /// The header over ranked results, which mix every kind of item.
 const RESULTS_TITLE: &str = "Results";
@@ -180,8 +180,8 @@ impl Results {
 mod tests {
     use super::*;
     use crate::apps::Launch;
-    use crate::calculator::AnswerKind;
     use crate::search::{ItemAction, ItemKind};
+    use hermit_calculator::AnswerKind;
 
     fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
         titles
