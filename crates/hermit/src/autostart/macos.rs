@@ -13,8 +13,8 @@ use anyhow::Context as _;
 use objc2_foundation::{NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
-use crate::storage::write_atomically;
-use crate::telemetry::private_path;
+use hermit_base::private_path;
+use hermit_base::storage::write_atomically;
 
 pub fn is_enabled() -> anyhow::Result<bool> {
     let path = agent_path()?;
@@ -54,7 +54,7 @@ fn agent_path() -> anyhow::Result<PathBuf> {
     let home = dirs::home_dir().context("no home directory")?;
     Ok(home
         .join("Library/LaunchAgents")
-        .join(format!("{}.plist", crate::APP_ID)))
+        .join(format!("{}.plist", hermit_base::APP_ID)))
 }
 
 /// Whether the user turned the agent at `path` off in System Settings →
@@ -115,7 +115,7 @@ fn agent(executable: &str) -> String {
 </dict>
 </plist>
 "#,
-        label = crate::APP_ID,
+        label = hermit_base::APP_ID,
         executable = escape_xml(executable),
     )
 }

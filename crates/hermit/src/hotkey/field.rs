@@ -11,8 +11,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{Owner, Shortcut, Status};
-use crate::components::{Button, Keycaps};
-use crate::theme::ActiveTheme;
+use hermit_ui::components::{Button, Keycaps};
+use hermit_ui::theme::ActiveTheme;
 
 /// The hotkey's keys, and the way to change them.
 pub struct HotkeyField {

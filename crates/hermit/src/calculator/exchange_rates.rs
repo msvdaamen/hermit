@@ -17,7 +17,7 @@ use fend_core::{ExchangeRateFnV2, ExchangeRateFnV2Options};
 use gpui_kit::{App, AppContext as _, BorrowAppContext as _, Global};
 use serde::{Deserialize, Serialize};
 
-use crate::storage::{self, Saver};
+use hermit_base::storage::{self, Saver};
 
 const FILE_NAME: &str = "exchange-rates.json";
 

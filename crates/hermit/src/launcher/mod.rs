@@ -17,10 +17,12 @@ use gpui_kit::*;
 
 use self::results::{Results, Row, Selection};
 use crate::calculator::{self, Answer, ExchangeRates};
-use crate::components::{AnswerRow, CommandInput, ResultRow, ResultSectionHeader};
+use hermit_ui::components::CommandInput;
+
+use crate::components::{AnswerRow, ResultRow, ResultSectionHeader};
 use crate::search::{self, Catalog, ItemId, Ranker};
-use crate::telemetry::metrics;
-use crate::theme::ActiveTheme;
+use hermit_telemetry::metrics;
+use hermit_ui::theme::ActiveTheme;
 
 actions!(
     launcher,
@@ -219,7 +221,7 @@ fn window_options(kind: WindowKind, cx: &App) -> WindowOptions {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some(crate::APP_ID.to_owned()),
+        app_id: Some(hermit_base::APP_ID.to_owned()),
         ..WindowOptions::default()
     }
 }
@@ -702,7 +704,7 @@ mod tests {
     fn open_launcher_with(cx: &mut TestAppContext, catalog: Catalog) -> AnyWindowHandle {
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::theme::init(cx);
+            hermit_ui::theme::init(cx);
             cx.set_global(catalog);
             super::init(cx);
             crate::preferences::init(Default::default(), None, cx);

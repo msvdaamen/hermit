@@ -20,11 +20,19 @@ title workflow checks titles with `cargo run -q -p hermit-release -- check-title
 ## Versions
 
 The version comes from the release's git tag, not from `Cargo.toml`, whose version stays `0.0.0`.
-The release workflow sets `HERMIT_VERSION` at build time, which the app's `VERSION`
-(`crates/hermit/src/main.rs`) reads. Don't bump the version in the root `Cargo.toml`.
+The release workflow sets `HERMIT_VERSION` at build time, which `hermit_base::VERSION`
+(`crates/base/src/lib.rs`) reads. Don't bump the version in the root `Cargo.toml`.
 
 ## Workspace
 
-Hermit is a Cargo workspace: the app is `crates/hermit`, and the release tool is `tools/release`.
+Hermit is a Cargo workspace: the app is `crates/hermit`, the crates it is built from sit beside it
+in `crates/` (README.md lists them), and the release tool is `tools/release`.
 Dependency versions are set once, in the root `Cargo.toml`'s `[workspace.dependencies]`; a crate
 takes what it uses with `name.workspace = true`.
+
+What a crate offers other crates' tests (a fake backend, a temporary folder) sits behind its
+`test-support` feature, as `#[cfg(any(test, feature = "test-support"))]`, and the crates that test
+with it turn the feature on under `[dev-dependencies]`. A release build has none of it.
+
+Name a new crate `hermit-<part>`: telemetry sends the spans and events of crates named `hermit…`,
+and drops everyone else's.

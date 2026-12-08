@@ -1,0 +1,9 @@
+[package]
+name = "hermit-ui"
+description = "Hermit's look: its theme, its controls and its icons"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true

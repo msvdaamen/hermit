@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use super::crisp_image;
 use crate::search::SearchItem;
-use crate::theme::ActiveTheme;
+use hermit_ui::theme::ActiveTheme;
 
 /// The icon's width and height. `apps` looks icons up for this size.
 pub const ICON_SIZE: Rems = Rems(1.5);

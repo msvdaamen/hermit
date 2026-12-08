@@ -9,8 +9,8 @@ use std::{env, fs, io};
 use anyhow::Context as _;
 
 use crate::desktop_entry::{escape_value, file_name, quote_exec_argument};
-use crate::storage::write_atomically;
-use crate::telemetry::private_path;
+use hermit_base::private_path;
+use hermit_base::storage::write_atomically;
 
 pub fn is_enabled() -> anyhow::Result<bool> {
     is_enabled_at(&entry_path()?)
@@ -73,7 +73,7 @@ fn user_entry(executable: &str) -> String {
          Icon={}\n\
          NoDisplay=true\n",
         quote_exec_argument(executable),
-        escape_value(crate::APP_ID),
+        escape_value(hermit_base::APP_ID),
     )
 }
 
@@ -98,7 +98,7 @@ mod tests {
     use std::path::Path;
 
     use super::{is_enabled_at, is_turned_off, set_enabled_at, without_deleted_marker};
-    use crate::storage::{TestDir, write_atomically};
+    use hermit_base::storage::{TestDir, write_atomically};
 
     const EXECUTABLE: &str = "/home/a/hermit/target/debug/hermit";
 

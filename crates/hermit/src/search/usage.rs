@@ -15,8 +15,8 @@ use gpui_kit::{App, BorrowAppContext as _, Global};
 use serde::{Deserialize, Serialize};
 
 use super::ItemId;
-use crate::storage::{self, Saver};
-use crate::telemetry::private_path;
+use hermit_base::private_path;
+use hermit_base::storage::{self, Saver};
 
 const FILE_NAME: &str = "usage.json";
 
@@ -185,7 +185,7 @@ mod tests {
 
     use super::{HALF_LIFE, Usage, contents, load, open};
     use crate::search::{ItemId, ItemKind};
-    use crate::storage::{TestDir, write_atomically};
+    use hermit_base::storage::{TestDir, write_atomically};
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 

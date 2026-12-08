@@ -5,10 +5,10 @@ use gpui_kit::base::{Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::components::{Switch, TitleBar};
 use crate::hotkey::HotkeyField;
-use crate::theme::ActiveTheme;
 use crate::{autostart, preferences};
+use hermit_ui::components::{Switch, TitleBar};
+use hermit_ui::theme::ActiveTheme;
 
 actions!(
     settings,
@@ -98,7 +98,7 @@ fn window_options(cx: &App) -> WindowOptions {
         window_decorations: Some(WindowDecorations::Server),
         // The launcher's glass, nearly opaque: see `Theme::surface`.
         window_background: WindowBackgroundAppearance::Blurred,
-        app_id: Some(crate::APP_ID.to_owned()),
+        app_id: Some(hermit_base::APP_ID.to_owned()),
         ..WindowOptions::default()
     }
 }
@@ -425,7 +425,7 @@ mod tests {
     ) -> AnyWindowHandle {
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::theme::init(cx);
+            hermit_ui::theme::init(cx);
             preferences::init(Preferences::default(), None, cx);
             autostart::init_for_test(true, autostart_fails, cx);
             let taken = taken.iter().map(|text| text.parse().unwrap()).collect();

@@ -15,7 +15,7 @@ use anyhow::Context as _;
 
 use super::Application;
 use crate::icon_set::IconSet;
-use crate::telemetry::private_path;
+use hermit_base::private_path;
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {

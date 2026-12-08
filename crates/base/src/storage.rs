@@ -11,7 +11,7 @@ use anyhow::Context as _;
 use gpui_kit::{App, AppContext as _, Subscription, Task};
 use serde::de::DeserializeOwned;
 
-use crate::telemetry::private_path;
+use crate::private_path;
 
 /// Hermit's folder in `base`, such as the system's configuration directory,
 /// named by each platform's convention.
@@ -114,10 +114,10 @@ pub fn write_atomically(file: &Path, contents: &[u8]) -> anyhow::Result<()> {
 }
 
 /// A folder of its own for each test, removed when dropped.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub struct TestDir(PathBuf);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl TestDir {
     pub fn new(name: &str) -> Self {
         Self(std::env::temp_dir().join(format!("hermit-test-{}-{name}", std::process::id())))
@@ -129,7 +129,7 @@ impl TestDir {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for TestDir {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).ok();
