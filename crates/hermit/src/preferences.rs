@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, BorrowAppContext as _, Global, Subscription};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::hotkey::Shortcut;
 use hermit_base::storage::{self, Saver};
+use hermit_hotkey::Shortcut;
 
 const FILE_NAME: &str = "settings.json";
 
@@ -169,6 +169,19 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
     });
 }
 
+/// Saves the shortcut the user records as the hotkey, for as long as Hermit
+/// runs. The hotkey holds the shortcut in use; this keeps it for the next start.
+pub fn save_hotkey_changes(cx: &mut App) {
+    hermit_hotkey::observe(cx, |cx| {
+        let shortcut = hermit_hotkey::shortcut(cx).clone();
+        // The hotkey also tells its observers when only its status changed.
+        if get(cx).hotkey() != shortcut {
+            update(cx, |preferences| preferences.set_hotkey(shortcut));
+        }
+    })
+    .detach();
+}
+
 /// The file's contents for `preferences`.
 fn contents(preferences: &Preferences) -> Vec<u8> {
     let mut contents =
@@ -180,8 +193,8 @@ fn contents(preferences: &Preferences) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{Preferences, contents, load};
-    use crate::hotkey::Shortcut;
     use hermit_base::storage::{TestDir, write_atomically};
+    use hermit_hotkey::Shortcut;
 
     #[test]
     fn a_missing_file_means_the_defaults() {

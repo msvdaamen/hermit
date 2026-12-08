@@ -13,7 +13,7 @@ pub struct MatchText<'a> {
     /// The title and every other word the item is found by.
     pub all: &'a str,
     /// How often and recently the user opened the item: see
-    /// [`Usage::score`](super::usage::Usage::score).
+    /// [`Usage::score`](crate::usage::Usage::score).
     pub usage: f64,
 }
 
@@ -50,6 +50,12 @@ enum Field {
 pub struct Ranker {
     matcher: Matcher,
     haystack: Vec<char>,
+}
+
+impl Default for Ranker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Ranker {

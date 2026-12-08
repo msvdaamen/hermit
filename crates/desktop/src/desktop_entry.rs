@@ -75,7 +75,7 @@ fn write_if_changed(path: &Path, contents: &[u8]) -> anyhow::Result<bool> {
     Ok(true)
 }
 
-pub fn file_name() -> String {
+pub(crate) fn file_name() -> String {
     format!("{}.desktop", hermit_base::APP_ID)
 }
 
@@ -123,7 +123,7 @@ fn data_home() -> anyhow::Result<PathBuf> {
 }
 
 /// Escapes a string value per the Desktop Entry specification.
-pub fn escape_value(value: &str) -> String {
+pub(crate) fn escape_value(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -138,7 +138,7 @@ pub fn escape_value(value: &str) -> String {
 }
 
 /// Quotes one `Exec` argument per the Desktop Entry specification.
-pub fn quote_exec_argument(argument: &str) -> String {
+pub(crate) fn quote_exec_argument(argument: &str) -> String {
     let mut quoted = String::with_capacity(argument.len() + 2);
     quoted.push('"');
     for character in argument.chars() {

@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use crate::search::{ItemId, MatchText, Ranker, SearchItem};
 use hermit_calculator::Answer;
+use hermit_search::{ItemId, MatchText, Ranker, SearchItem};
 
 /// The header over ranked results, which mix every kind of item.
 const RESULTS_TITLE: &str = "Results";
@@ -50,7 +50,7 @@ pub struct Results {
 impl Results {
     /// Rebuilds the rows for `query`. A blank query lists every item in a
     /// section per kind; otherwise the matches are listed best first, helped
-    /// by each item's `usage`: see [`Usage::score`](crate::search::usage::Usage::score).
+    /// by each item's `usage`: see [`Usage::score`](hermit_search::usage::Usage::score).
     /// The calculator's `answer` to the query, if any, comes first.
     pub fn update(
         &mut self,
@@ -178,10 +178,11 @@ impl Results {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::apps::Launch;
-    use crate::search::{ItemAction, ItemKind};
+    use hermit_apps::Launch;
     use hermit_calculator::AnswerKind;
+    use hermit_search::{ItemAction, ItemKind};
+
+    use super::*;
 
     fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
         titles

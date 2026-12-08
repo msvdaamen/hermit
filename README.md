@@ -165,32 +165,26 @@ The `SENTRY_DSN` repository variable (Settings → Secrets and variables → Act
 
 ## Project structure
 
-Hermit is a Cargo workspace. The app is `crates/hermit`. A feature is a crate of its own: it keeps its logic, its state and the rows or controls that show it, and offers the app an `init` and what to draw; the app decides where that goes. What features share sits in `ui`, `telemetry` and `base`. A crate shows the others only what it declares `pub`. At the root, `cargo run` runs the app, and `cargo build`, `cargo test` and `cargo clippy` cover every crate in `crates/`; add `--workspace` to include `tools/` too.
+Hermit is a Cargo workspace. The app is `crates/hermit`: it starts every part and holds the windows. A feature is a crate of its own: it keeps its logic, its state and the rows or controls that show it, and offers the app an `init` and what to draw; the app decides where that goes. A crate shows the others only what it declares `pub`, and may use only what its `Cargo.toml` lists. At the root, `cargo run` runs the app, and `cargo build`, `cargo test` and `cargo clippy` cover every crate in `crates/`; add `--workspace` to include `tools/` too.
 
 ```
 Cargo.toml         # The workspace: its crates, and every dependency's version
 crates/
   hermit/          # The app (the `hermit` binary)
     src/
-      main.rs        # Application entry point
+      main.rs        # Starts every part and ties them together
       launcher/      # The launcher window, toggled by the hotkey, and its result list
       settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
       onboarding.rs  # The setup window shown on the first start: hotkey and start at login
       preferences.rs # What the user chose in settings, kept in a JSON file
-      autostart/     # Starting at login: XDG autostart (Linux), launch agent (macOS), Run key (Windows)
       commands.rs    # Hermit's own commands, listed in the launcher beside applications
-      search/        # What the launcher searches: the catalog of items and fuzzy ranking
-      apps/          # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
-      components/    # The launcher's result rows, and icons drawn sharp
-      icon_set.rs    # An icon in each size its theme draws it at, so every display gets its own
-      tray/          # Tray icon and menu: ksni (Linux), tray-icon crate (macOS, Windows)
-      icon.rs        # Decodes the embedded app icon (assets/icon.png)
-      single_instance.rs  # Lock file that keeps a second Hermit from starting
       termination.rs # Quits cleanly on SIGTERM and SIGINT
-      hotkey/        # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
-      desktop_entry.rs # Hermit's .desktop entry for the portal, written when no package installed one (Linux)
+  search/          # What the launcher searches: the catalog of apps and commands, fuzzy ranking, usage history, and the row that shows an item
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
-  ui/              # Hermit's look: theme, shared controls (search field, buttons, switch, keycaps, title bar) and embedded icons
+  apps/            # Finding and opening installed apps, and drawing their icons: .desktop (Linux), .app (macOS), Start menu (Windows)
+  hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
+  desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry (Linux)
+  ui/              # Hermit's look: theme, shared controls (search field, section header, buttons, switch, keycaps, title bar) and embedded icons
   telemetry/       # tracing subscriber and Sentry
   base/            # Shared by every crate: the app id, the version, Hermit's files, and paths safe to log
 tools/
@@ -204,6 +198,13 @@ packaging/
   windows/         # Inno Setup installer script and the .ico
 .agents/skills/    # Agent skills for AI coding assistants (gpui-kit guides)
 ```
+
+Crates depend downwards only:
+
+- **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` Hermit's commands, gives `hotkey` the saved shortcut and saves the one the user records, and puts the rows of `search` and `calculator` in the launcher's list.
+- **Features** (`search`, `calculator`, `hotkey`) do not use one another or the app.
+- **Services** (`apps`, `desktop`) are used by the features: `search` lists what `apps` finds, and on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
+- **Foundations** (`ui`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing
 

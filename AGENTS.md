@@ -32,7 +32,9 @@ takes what it uses with `name.workspace = true`.
 
 A feature crate, such as `crates/calculator`, owns its logic, its GPUI state and the rows or
 controls that show it, and never depends on the app or on another feature. The app
-(`crates/hermit`) starts it and decides where what it draws goes.
+(`crates/hermit`) starts it and decides where what it draws goes. When a feature needs something
+from above it, the app hands it over: commands are given to `search`, and the saved shortcut to
+`hotkey`, which never reads the preferences. README.md says which crates may use which.
 
 What a crate offers other crates' tests (a fake backend, a temporary folder) sits behind its
 `test-support` feature, as `#[cfg(any(test, feature = "test-support"))]`, and the crates that test

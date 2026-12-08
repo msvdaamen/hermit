@@ -6,8 +6,8 @@
 //! a set keeps every size found and each display picks its own.
 //!
 //! On macOS and Windows a set holds an app bundle or a shortcut instead,
-//! whose icon only the system can draw: show a set with `crisp_image`, never by reading its
-//! files directly.
+//! whose icon only the system can draw: show a set with
+//! [`crisp_image`](crate::crisp_image()), never by reading its files directly.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -29,10 +29,6 @@ impl IconSet {
 
     /// A set of files, each with the size in device pixels it was made for.
     /// Returns `None` when there are none.
-    #[cfg_attr(
-        all(not(target_os = "linux"), not(test)),
-        expect(dead_code, reason = "only Linux finds icons in sizes")
-    )]
     pub fn new(files: impl IntoIterator<Item = (u32, Arc<Path>)>) -> Option<Self> {
         let mut files: Vec<_> = files.into_iter().collect();
         files.sort_by_key(|(pixels, _)| *pixels);

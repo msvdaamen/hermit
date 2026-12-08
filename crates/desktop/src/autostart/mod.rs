@@ -22,7 +22,7 @@ use gpui_kit::{App, Global};
 enum Autostart {
     System,
     /// Kept in memory, as in tests; `fails` makes every change fail.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Fake {
         enabled: bool,
         fails: bool,
@@ -36,7 +36,7 @@ pub fn init(cx: &mut App) {
 }
 
 /// Keeps the setting in memory instead of the system, starting at `enabled`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn init_for_test(enabled: bool, fails: bool, cx: &mut App) {
     cx.set_global(Autostart::Fake { enabled, fails });
 }
@@ -45,7 +45,7 @@ pub fn init_for_test(enabled: bool, fails: bool, cx: &mut App) {
 pub fn is_enabled(cx: &App) -> anyhow::Result<bool> {
     match cx.global::<Autostart>() {
         Autostart::System => system_is_enabled(),
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         Autostart::Fake { enabled, .. } => Ok(*enabled),
     }
 }
@@ -61,7 +61,7 @@ pub fn set_enabled(enabled: bool, cx: &mut App) -> anyhow::Result<()> {
             );
             Ok(())
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         Autostart::Fake {
             enabled: current,
             fails,

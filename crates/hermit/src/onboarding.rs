@@ -16,11 +16,13 @@ use gpui_kit::base::{TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::hotkey::{self, HotkeyField, Owner, Status};
-use crate::settings::{HOTKEY, HOTKEY_DESCRIPTION, START_AT_LOGIN, START_AT_LOGIN_DESCRIPTION};
-use crate::{autostart, preferences};
+use hermit_desktop::autostart;
+use hermit_hotkey::{self as hotkey, HotkeyField, Owner, Status};
 use hermit_ui::components::{Button, ButtonVariant, Keycaps, Switch, TitleBar};
 use hermit_ui::theme::ActiveTheme;
+
+use crate::preferences;
+use crate::settings::{HOTKEY, HOTKEY_DESCRIPTION, START_AT_LOGIN, START_AT_LOGIN_DESCRIPTION};
 
 actions!(
     onboarding,
@@ -655,7 +657,8 @@ mod tests {
 
     use super::{Step, open_window_and_view};
     use crate::preferences::{self, Preferences};
-    use crate::{autostart, hotkey};
+    use hermit_desktop::autostart;
+    use hermit_hotkey as hotkey;
 
     /// Opens setup, with preferences kept in memory and start at login off.
     fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
@@ -668,7 +671,7 @@ mod tests {
             hermit_ui::theme::init(cx);
             preferences::init(Preferences::default(), None, cx);
             autostart::init_for_test(false, autostart_fails, cx);
-            hotkey::init_for_test(Vec::new(), cx);
+            hotkey::init_for_test(preferences::get(cx).hotkey(), Vec::new(), cx);
             super::init(cx);
             super::show_if_needed(cx);
             open_window_and_view(cx).map(|(handle, _)| handle)
@@ -832,7 +835,7 @@ mod tests {
             hermit_ui::theme::init(cx);
             preferences::init_returning_for_test(Preferences::default(), cx);
             autostart::init_for_test(false, false, cx);
-            hotkey::init_for_test(Vec::new(), cx);
+            hotkey::init_for_test(preferences::get(cx).hotkey(), Vec::new(), cx);
             super::init(cx);
             super::show_if_needed(cx);
         });
@@ -844,7 +847,7 @@ mod tests {
     #[test]
     fn without_a_hotkey_the_advice_fits_who_owns_it() {
         use super::without_hotkey;
-        use crate::hotkey::{Owner, Status};
+        use hermit_hotkey::{Owner, Status};
 
         let waiting = without_hotkey(&Status::Pending, Owner::Desktop { configurable: true });
         assert!(waiting.starts_with("Waiting"));

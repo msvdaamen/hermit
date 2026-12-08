@@ -1,26 +1,16 @@
 // Release builds on Windows run without a console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod apps;
-mod autostart;
 mod commands;
-mod components;
-#[cfg(target_os = "linux")]
-mod desktop_entry;
-mod hotkey;
-mod icon;
-mod icon_set;
 mod launcher;
 mod onboarding;
 mod preferences;
-mod search;
 mod settings;
-mod single_instance;
 mod termination;
-mod tray;
 
 use gpui_kit::*;
 use hermit_base::private_path;
+use hermit_desktop::{autostart, single_instance, tray};
 use hermit_ui::theme;
 
 /// Keeps the tray icon visible for the lifetime of the application.
@@ -130,7 +120,7 @@ fn main() {
                 _subscription: subscription,
             });
             theme::init(cx);
-            search::init(cx);
+            hermit_search::init(commands::ALL.iter().copied(), cx);
             hermit_calculator::init(cx);
             launcher::init(cx);
             settings::init(cx);
@@ -151,7 +141,8 @@ fn main() {
             }
 
             autostart::init(cx);
-            hotkey::init(
+            hermit_hotkey::init(
+                preferences::get(cx).hotkey(),
                 cx,
                 |cx| {
                     if onboarding::hotkey_pressed(cx) {
@@ -167,6 +158,7 @@ fn main() {
                     }
                 },
             );
+            preferences::save_hotkey_changes(cx);
             onboarding::show_if_needed(cx);
             tracing::info!("Hermit is running in the background.");
         });

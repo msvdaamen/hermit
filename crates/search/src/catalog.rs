@@ -5,10 +5,9 @@ use std::time::Instant;
 
 use gpui_kit::*;
 
-use super::{ItemKind, SearchItem};
-use crate::apps;
-use crate::commands::Command;
 use hermit_telemetry::metrics;
+
+use crate::{Command, ItemKind, SearchItem};
 
 /// Every item the launcher can find. Observe it to learn when a source has
 /// been rescanned.
@@ -35,7 +34,7 @@ impl Catalog {
     }
 
     /// A catalog holding `items`, as if every source had been scanned.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_items(items: Vec<Arc<SearchItem>>) -> Self {
         let mut catalog = Self::default();
         catalog.set_items(ItemKind::Application, items);
@@ -82,20 +81,17 @@ struct Scan {
 
 impl Global for Scan {}
 
-pub fn init(cx: &mut App) {
+pub fn init(commands: impl IntoIterator<Item = Command>, cx: &mut App) {
     let mut catalog = Catalog::default();
     // Hermit's own commands never change while it runs, so they are listed once.
-    catalog.set_items(ItemKind::Command, command_items());
+    let commands = commands
+        .into_iter()
+        .map(|command| Arc::new(SearchItem::from_command(command)))
+        .collect();
+    catalog.set_items(ItemKind::Command, commands);
     cx.set_global(catalog);
     cx.set_global(Scan::default());
     refresh(cx);
-}
-
-fn command_items() -> Vec<Arc<SearchItem>> {
-    Command::ALL
-        .iter()
-        .map(|&command| Arc::new(SearchItem::from_command(command)))
-        .collect()
 }
 
 /// Rescans the sources in the background, so apps installed or removed since
@@ -131,7 +127,7 @@ pub fn refresh(cx: &mut App) {
 fn scan_applications() -> Vec<Arc<SearchItem>> {
     let span = tracing::info_span!("apps.discover", apps.count = tracing::field::Empty).entered();
     let started = Instant::now();
-    let items: Vec<_> = apps::discover()
+    let items: Vec<_> = hermit_apps::discover()
         .into_iter()
         .map(|application| Arc::new(SearchItem::from_application(application)))
         .collect();
@@ -145,9 +141,10 @@ fn scan_applications() -> Vec<Arc<SearchItem>> {
 mod tests {
     use std::sync::Arc;
 
+    use hermit_apps::Launch;
+
     use super::Catalog;
-    use crate::apps::Launch;
-    use crate::search::{ItemAction, ItemId, ItemKind, SearchItem};
+    use crate::{ItemAction, ItemId, ItemKind, SearchItem};
 
     fn apps(titles: &[&str]) -> Vec<Arc<SearchItem>> {
         titles
