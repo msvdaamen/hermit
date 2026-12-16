@@ -56,11 +56,21 @@ impl IconTheme {
         if path.is_absolute() {
             return path.is_file().then(|| IconSet::single(path.into()));
         }
-        IconSet::new(DISPLAY_SCALES.into_iter().filter_map(|scale| {
-            let pixels = u32::from(ICON_SIZE * scale);
-            self.find_for_scale(icon, scale, pixels)
-                .map(|file| (pixels, file))
-        }))
+        let icon = theme_icon_name(icon);
+        // Stops at the first scale without a file: a lookup hands back the
+        // closest size there is, so an icon missing at one size is missing at
+        // every size. Looking again would only search every theme again,
+        // which is the slow part of a scan, and it is repeated by each one:
+        // misses are not remembered, so an icon installed later still shows.
+        let files = DISPLAY_SCALES
+            .into_iter()
+            .map(|scale| {
+                let pixels = u32::from(ICON_SIZE * scale);
+                self.find_for_scale(icon, scale, pixels)
+                    .map(|file| (pixels, file))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        IconSet::new(files)
     }
 
     /// The file to draw `icon` with at `ICON_SIZE` on a display of `scale`,
@@ -76,18 +86,30 @@ impl IconTheme {
                 .with_cache()
                 .find()
         };
-        let designed = lookup(ICON_SIZE, scale);
+        let designed = lookup(ICON_SIZE, scale)?;
         let is_big_enough =
             |file: &Path| is_vector(file) || bitmap_size(file).is_some_and(|size| size >= pixels);
-        if designed.as_deref().is_some_and(is_big_enough) {
-            return designed.map(Into::into);
+        if is_big_enough(&designed) {
+            return Some(designed.into());
         }
         let larger = u16::try_from(pixels * 2).unwrap_or(u16::MAX);
-        lookup(larger, 1)
+        let file = lookup(larger, 1)
             .filter(|file| is_big_enough(file))
-            .or(designed)
-            .map(Into::into)
+            .unwrap_or(designed);
+        Some(file.into())
     }
+}
+
+/// The name to look an `Icon` key up by. Some entries name the image file
+/// (`Icon=app.png`) where the spec asks for the icon's name (`app`), and a
+/// theme adds the extension itself, so the name as written is never found.
+/// Desktops drop these three extensions for the same mistake.
+fn theme_icon_name(icon: &str) -> &str {
+    [".png", ".svg", ".xpm"]
+        .into_iter()
+        .find_map(|extension| icon.strip_suffix(extension))
+        .filter(|name| !name.is_empty())
+        .unwrap_or(icon)
 }
 
 fn is_vector(file: &Path) -> bool {
@@ -170,6 +192,27 @@ fn ini_value(contents: &str, group: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_an_icon_up_without_its_file_extension() {
+        assert_eq!(theme_icon_name("app.png"), "app");
+        assert_eq!(theme_icon_name("app.svg"), "app");
+        assert_eq!(theme_icon_name("app.xpm"), "app");
+        // Only the last one: the rest is the icon's name.
+        assert_eq!(theme_icon_name("app.svg.png"), "app.svg");
+    }
+
+    #[test]
+    fn keeps_an_icon_name_that_has_no_file_extension() {
+        assert_eq!(theme_icon_name("firefox"), "firefox");
+        // The dots of an app id are part of the name.
+        assert_eq!(theme_icon_name("org.gnome.Nautilus"), "org.gnome.Nautilus");
+        assert_eq!(
+            theme_icon_name("org.example.png-viewer"),
+            "org.example.png-viewer"
+        );
+        assert_eq!(theme_icon_name(".png"), ".png");
+    }
 
     #[test]
     fn reads_the_icon_theme_from_kdeglobals() {
