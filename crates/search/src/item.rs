@@ -4,7 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{App, ElementId, SharedString};
 use serde::{Deserialize, Serialize};
 
-use hermit_apps::{Application, IconSet, Launch};
+use hermit_apps::{Application, Launch};
+use hermit_icons::IconSet;
 
 use crate::Command;
 

@@ -6,12 +6,13 @@ use gpui_kit::base::{TestSupportExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use hermit_apps::crisp_image;
+use hermit_icons::crisp_image;
 use hermit_ui::theme::ActiveTheme;
 
 use crate::SearchItem;
 
-/// The icon's width and height. `hermit_apps` looks icons up for this size.
+/// The icon's width and height. `hermit_apps` looks icons up for this size
+/// in the Linux icon theme.
 const ICON_SIZE: Rems = Rems(1.5);
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;

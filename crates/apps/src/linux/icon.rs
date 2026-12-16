@@ -1,8 +1,8 @@
 //! App icons from the desktop's icon theme, as the freedesktop Icon Theme
 //! specification describes it.
 //!
-//! Themes hold icons as PNG and SVG files, which `crisp_image` draws itself:
-//! none needs drawing by the system.
+//! Themes hold icons as PNG and SVG files, which `hermit_icons` draws
+//! itself: none needs drawing by the system.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use super::{non_empty_var, trimmed};
-use crate::icon_set::IconSet;
+use hermit_icons::IconSet;
 
 /// The size, in logical pixels, a result row draws an icon at:
 /// the icon size of the search crate's `ResultRow`, at the default text size.
@@ -19,11 +19,6 @@ const ICON_SIZE: u16 = 24;
 /// The display scales icons are looked up for: themes draw an icon separately
 /// for HiDPI (`24x24@2x`), and the row picks the one for its display.
 const DISPLAY_SCALES: [u16; 2] = [1, 2];
-
-/// Every icon here is an image file, so there's never one to draw.
-pub(super) fn draw(_path: &Path, _pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    None
-}
 
 /// The icon theme the desktop uses, with `hicolor` (every app's fallback)
 /// behind it.

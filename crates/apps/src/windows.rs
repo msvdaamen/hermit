@@ -1,9 +1,7 @@
 //! Applications from the Start menu's shortcuts (`.lnk` files).
 //!
 //! Names come from the shortcut's file name. Icons are the shortcut itself:
-//! Windows draws them when a result is shown (see [`icon`]).
-
-mod icon;
+//! Windows draws them when a result is shown (see `hermit_icons`).
 
 use std::collections::HashSet;
 use std::env;
@@ -14,8 +12,8 @@ use std::process::{Command, Stdio};
 use anyhow::Context as _;
 
 use super::Application;
-use crate::icon_set::IconSet;
 use hermit_base::private_path;
+use hermit_icons::IconSet;
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {
@@ -40,10 +38,6 @@ pub(super) fn discover() -> Vec<Application> {
         // The machine-wide and per-user menus often both hold an app.
         .filter(|application| seen.insert(application.name.to_lowercase()))
         .collect()
-}
-
-pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    icon::draw(path, pixels)
 }
 
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
