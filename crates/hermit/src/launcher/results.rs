@@ -182,6 +182,7 @@ mod tests {
 
     use super::*;
     use crate::applications;
+    use crate::commands::OPEN_SETTINGS;
 
     fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
         titles
@@ -262,6 +263,23 @@ mod tests {
         assert_eq!(titles(&results), ["# Applications", "Files", "Firefox"]);
         assert!(!results.is_mixed());
         assert_eq!(selected(&results).as_deref(), Some("Files"));
+    }
+
+    #[test]
+    fn a_blank_query_lists_each_kind_in_a_section_of_its_own() {
+        let mut items = items(&["Files", "Firefox"]);
+        items.push(Arc::new(SearchItem::from_command(OPEN_SETTINGS)));
+        let results = results("", &items);
+        assert_eq!(
+            titles(&results),
+            [
+                "# Applications",
+                "Files",
+                "Firefox",
+                "# Commands",
+                "Hermit Settings"
+            ]
+        );
     }
 
     #[test]
