@@ -1,57 +1,78 @@
 //! One thing the launcher can find and open.
 
+use std::any::Any;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, ElementId, SharedString};
 use serde::{Deserialize, Serialize};
 
-use hermit_apps::{Application, Launch};
 use hermit_icons::IconSet;
 
 use crate::Command;
+use crate::command::COMMAND;
 
 /// What sort of thing an item is. Each kind is a section of the launcher's
-/// list, and a source in the [`Catalog`](crate::Catalog).
+/// list, and a [`Source`](crate::Source) in the [`Catalog`](crate::Catalog).
 ///
-/// Declared in the order the sections are listed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ItemKind {
-    Application,
-    Command,
+/// Whoever lists the items of a kind declares it, as a constant: see
+/// [`COMMAND`].
+#[derive(Clone, Copy, Debug)]
+pub struct ItemKind {
+    id: &'static str,
+    label: &'static str,
+    section_title: &'static str,
+    fallback_icon: IconName,
 }
 
 impl ItemKind {
+    /// `id` names the kind in telemetry and in item ids, such as
+    /// `"application"`. Keep it across releases: what the user opened is
+    /// remembered by it. `label` names one item of the kind ("Application"),
+    /// `section_title` all of them ("Applications"), and `fallback_icon` is
+    /// shown for an item without an icon of its own.
+    pub const fn new(
+        id: &'static str,
+        label: &'static str,
+        section_title: &'static str,
+        fallback_icon: IconName,
+    ) -> Self {
+        Self {
+            id,
+            label,
+            section_title,
+            fallback_icon,
+        }
+    }
+
     /// The kind in telemetry and item ids.
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Application => "application",
-            Self::Command => "command",
-        }
+        self.id
     }
 
     /// Names one item of this kind, next to it in mixed results.
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Application => "Application",
-            Self::Command => "Command",
-        }
+        self.label
     }
 
     /// Titles the section that lists every item of this kind.
     pub fn section_title(self) -> &'static str {
-        match self {
-            Self::Application => "Applications",
-            Self::Command => "Commands",
-        }
+        self.section_title
     }
 
     /// Shown when an item has no icon of its own, or it fails to load.
     pub fn fallback_icon(self) -> IconName {
-        match self {
-            Self::Application => IconName::AppWindow,
-            Self::Command => IconName::Settings,
-        }
+        self.fallback_icon
     }
 }
+
+/// Kinds are the same when their ids are.
+impl PartialEq for ItemKind {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for ItemKind {}
 
 /// Identifies an item across rescans and restarts, so a selection survives
 /// them, and so does what the user [opened](crate::usage).
@@ -73,23 +94,44 @@ impl From<&ItemId> for ElementId {
 }
 
 /// What opening an item does.
-#[derive(PartialEq, Eq)]
-pub enum ItemAction {
-    OpenApplication(Launch),
-    RunCommand(Command),
+///
+/// An item takes an action that is `PartialEq` too, so a rescan can tell an
+/// item that opens something else from one that did not change.
+pub trait ItemAction: Send + Sync + 'static {
+    fn perform(&self, cx: &mut App) -> anyhow::Result<()>;
 }
 
-impl ItemAction {
-    pub fn perform(&self, cx: &mut App) -> anyhow::Result<()> {
-        match self {
-            Self::OpenApplication(launch) => launch.open(),
-            Self::RunCommand(command) => {
-                command.run(cx);
-                Ok(())
-            }
-        }
+/// An [`ItemAction`] that compares with one of any type, for [`SearchItem`]
+/// to hold without naming the type.
+trait DynAction: ItemAction {
+    fn as_any(&self) -> &dyn Any;
+
+    fn equals(&self, other: &dyn DynAction) -> bool;
+}
+
+impl<T: ItemAction + PartialEq> DynAction for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn equals(&self, other: &dyn DynAction) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<T>()
+            .is_some_and(|other| self == other)
     }
 }
+
+/// An item's action. Two are the same when they are of one type and equal.
+struct Action(Box<dyn DynAction>);
+
+impl PartialEq for Action {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.equals(&*other.0)
+    }
+}
+
+impl Eq for Action {}
 
 /// One entry in the launcher's list.
 #[derive(PartialEq, Eq)]
@@ -103,7 +145,7 @@ pub struct SearchItem {
     symbol: IconName,
     /// The title followed by every other word the item is found by.
     match_text: SharedString,
-    action: ItemAction,
+    action: Action,
 }
 
 impl SearchItem {
@@ -114,7 +156,7 @@ impl SearchItem {
         title: SharedString,
         subtitle: Option<SharedString>,
         terms: &[SharedString],
-        action: ItemAction,
+        action: impl ItemAction + PartialEq,
     ) -> Self {
         let match_text = std::iter::once(&title)
             .chain(&subtitle)
@@ -131,37 +173,20 @@ impl SearchItem {
             icon: None,
             symbol: kind.fallback_icon(),
             match_text,
-            action,
+            action: Action(Box::new(action)),
         }
-    }
-
-    pub fn from_application(application: Application) -> Self {
-        let id = ItemId::new(ItemKind::Application, application.id());
-        let title = application.name().clone();
-        let subtitle = application.description().cloned();
-        let keywords = application.keywords().to_vec();
-        let icon = application.icon().cloned();
-        Self::new(
-            id,
-            ItemKind::Application,
-            title,
-            subtitle,
-            &keywords,
-            ItemAction::OpenApplication(application.into_launch()),
-        )
-        .with_icon(icon)
     }
 
     pub fn from_command(command: Command) -> Self {
         let keywords: Vec<SharedString> =
             command.keywords().iter().copied().map(Into::into).collect();
         Self::new(
-            ItemId::new(ItemKind::Command, command.id()),
-            ItemKind::Command,
+            ItemId::new(COMMAND, command.id()),
+            COMMAND,
             command.title().into(),
             None,
             &keywords,
-            ItemAction::RunCommand(command),
+            command,
         )
         .with_symbol(command.icon())
     }
@@ -209,7 +234,74 @@ impl SearchItem {
         &self.match_text
     }
 
-    pub fn action(&self) -> &ItemAction {
-        &self.action
+    pub fn action(&self) -> &dyn ItemAction {
+        &*self.action.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::App;
+    use gpui_kit::assets::IconName;
+
+    use super::{ItemAction, ItemId, ItemKind, SearchItem};
+    use crate::Command;
+
+    const NOTE: ItemKind = ItemKind::new("note", "Note", "Notes", IconName::File);
+
+    #[derive(PartialEq)]
+    struct OpenNote(u32);
+
+    impl ItemAction for OpenNote {
+        fn perform(&self, _: &mut App) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[derive(PartialEq)]
+    struct DeleteNote(u32);
+
+    impl ItemAction for DeleteNote {
+        fn perform(&self, _: &mut App) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn note(action: impl ItemAction + PartialEq) -> SearchItem {
+        SearchItem::new(
+            ItemId::new(NOTE, "groceries"),
+            NOTE,
+            "Groceries".into(),
+            None,
+            &[],
+            action,
+        )
+    }
+
+    #[test]
+    fn an_id_is_the_kinds_id_and_the_items_key() {
+        // The usage history is kept by these strings: changing one forgets
+        // what the user opened.
+        let id = serde_json::to_string(&ItemId::new(NOTE, "groceries")).unwrap();
+        assert_eq!(id, r#""note:groceries""#);
+
+        let command = Command::new("open_settings", "Settings", IconName::Settings, |_| ());
+        let id = serde_json::to_string(SearchItem::from_command(command).id()).unwrap();
+        assert_eq!(id, r#""command:open_settings""#);
+    }
+
+    #[test]
+    fn kinds_are_the_same_when_their_ids_are() {
+        let renamed = ItemKind::new("note", "Memo", "Memos", IconName::Settings);
+        assert_eq!(NOTE, renamed);
+        assert_ne!(NOTE, crate::COMMAND);
+    }
+
+    #[test]
+    fn items_compare_by_what_opening_them_does() {
+        assert!(note(OpenNote(1)) == note(OpenNote(1)));
+        assert!(note(OpenNote(1)) != note(OpenNote(2)));
+        // Another type of action is another action, even holding the same.
+        assert!(note(OpenNote(1)) != note(DeleteNote(1)));
     }
 }

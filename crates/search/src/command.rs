@@ -1,11 +1,18 @@
-//! Hermit's own commands, listed in the launcher beside applications.
+//! Hermit's own commands, listed in the launcher beside what else it finds.
 
 use gpui_kit::App;
 use gpui_kit::assets::IconName;
 
+use crate::{ItemAction, ItemKind};
+
+/// The kind of a [`Command`]'s item.
+pub const COMMAND: ItemKind = ItemKind::new("command", "Command", "Commands", IconName::Settings);
+
 /// Something Hermit itself does when its result is opened, such as showing
 /// its settings. The app says which there are, and what running one does:
-/// see [`init`](crate::init).
+/// it lists each as an item, made with
+/// [`SearchItem::from_command`](crate::SearchItem::from_command), in a
+/// [`Source`](crate::Source).
 #[derive(Clone, Copy, Debug)]
 pub struct Command {
     id: &'static str,
@@ -68,3 +75,10 @@ impl PartialEq for Command {
 }
 
 impl Eq for Command {}
+
+impl ItemAction for Command {
+    fn perform(&self, cx: &mut App) -> anyhow::Result<()> {
+        self.run(cx);
+        Ok(())
+    }
+}

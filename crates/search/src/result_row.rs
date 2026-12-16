@@ -11,8 +11,8 @@ use hermit_ui::theme::ActiveTheme;
 
 use crate::SearchItem;
 
-/// The icon's width and height. `hermit_apps` looks icons up for this size
-/// in the Linux icon theme.
+/// The icon's width and height. A source that picks an item's icon by size
+/// picks it for this one.
 const ICON_SIZE: Rems = Rems(1.5);
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;

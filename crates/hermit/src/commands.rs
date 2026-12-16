@@ -1,10 +1,15 @@
 //! Hermit's own commands, listed in the launcher beside applications.
 
 use gpui_kit::assets::IconName;
-use hermit_search::Command;
+use hermit_search::{COMMAND, Command, SearchItem, Source};
 
 /// Every command, in the order the launcher lists them.
 pub const ALL: &[Command] = &[OPEN_SETTINGS];
+
+/// Hermit's commands, which stay the same while it runs.
+pub fn source() -> Source {
+    Source::fixed(COMMAND, ALL.iter().copied().map(SearchItem::from_command))
+}
 
 /// Opens Hermit's settings window.
 pub const OPEN_SETTINGS: Command = Command::new(

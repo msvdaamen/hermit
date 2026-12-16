@@ -178,25 +178,15 @@ impl Results {
 
 #[cfg(test)]
 mod tests {
-    use hermit_apps::Launch;
     use hermit_calculator::AnswerKind;
-    use hermit_search::{ItemAction, ItemKind};
 
     use super::*;
+    use crate::applications;
 
     fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
         titles
             .iter()
-            .map(|title| {
-                Arc::new(SearchItem::new(
-                    ItemId::new(ItemKind::Application, title),
-                    ItemKind::Application,
-                    (*title).into(),
-                    None,
-                    &[],
-                    ItemAction::OpenApplication(Launch::placeholder()),
-                ))
-            })
+            .map(|title| Arc::new(applications::placeholder(title)))
             .collect()
     }
 
@@ -364,9 +354,9 @@ mod tests {
     #[test]
     fn selects_an_item_by_id() {
         let mut results = results("", &items(&["A", "B"]));
-        assert!(results.select(&ItemId::new(ItemKind::Application, "B")));
+        assert!(results.select(&ItemId::new(applications::KIND, "B")));
         assert_eq!(selected(&results).as_deref(), Some("B"));
-        assert!(!results.select(&ItemId::new(ItemKind::Application, "Z")));
+        assert!(!results.select(&ItemId::new(applications::KIND, "Z")));
         assert_eq!(selected(&results).as_deref(), Some("B"));
     }
 }
