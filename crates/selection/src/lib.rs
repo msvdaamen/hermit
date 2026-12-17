@@ -24,9 +24,19 @@ mod platform;
 
 mod page;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::{App, Global, Task};
+use hermit_search::Command;
 
-pub use page::open_page;
+/// The launcher's command that shows the text selected in another app, for
+/// the app to list among Hermit's commands.
+pub const SHOW_SELECTED_TEXT: Command = Command::page(
+    "show_selected_text",
+    "Selected Text",
+    IconName::TextCursorInput,
+    page::open,
+)
+.with_keywords(&["Current Selection", "Highlighted"]);
 
 /// What came of reading the selected text.
 #[derive(Clone, Debug, PartialEq, Eq)]

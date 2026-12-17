@@ -1,7 +1,9 @@
-//! Hermit's own commands, listed in the launcher beside applications.
+//! Hermit's own commands, listed in the launcher beside applications: the
+//! app's own, and those its features offer.
 
 use gpui_kit::assets::IconName;
 use hermit_search::{COMMAND, Command, SearchItem, Source};
+use hermit_selection::SHOW_SELECTED_TEXT;
 
 /// Every command, in the order the launcher lists them.
 pub const ALL: &[Command] = &[SHOW_SELECTED_TEXT, OPEN_SETTINGS];
@@ -11,16 +13,7 @@ pub fn source() -> Source {
     Source::fixed(COMMAND, ALL.iter().copied().map(SearchItem::from_command))
 }
 
-/// Shows the text selected in another app.
-pub const SHOW_SELECTED_TEXT: Command = Command::page(
-    "show_selected_text",
-    "Selected Text",
-    IconName::TextCursorInput,
-    hermit_selection::open_page,
-)
-.with_keywords(&["Current Selection", "Highlighted"]);
-
-/// Opens Hermit's settings window.
+/// Opens Hermit's settings window, which the app holds.
 pub const OPEN_SETTINGS: Command = Command::new(
     "open_settings",
     // Names Hermit, so it reads apart from the system's own Settings app.

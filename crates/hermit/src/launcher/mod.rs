@@ -967,7 +967,7 @@ mod tests {
         let catalog = Catalog::with_items(vec![
             app("Files"),
             Arc::new(SearchItem::from_command(
-                crate::commands::SHOW_SELECTED_TEXT,
+                hermit_selection::SHOW_SELECTED_TEXT,
             )),
         ]);
         let handle = open_launcher_with(cx, catalog);
