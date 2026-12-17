@@ -1,7 +1,7 @@
 //! One thing the launcher can find and open.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, ElementId, SharedString};
+use gpui_kit::{AnyView, App, ElementId, SharedString, Window};
 use serde::{Deserialize, Serialize};
 
 use hermit_apps::{Application, IconSet, Launch};
@@ -79,13 +79,12 @@ pub enum ItemAction {
 }
 
 impl ItemAction {
-    pub fn perform(&self, cx: &mut App) -> anyhow::Result<()> {
+    /// Opens the item from the launcher's `window`. Returns the page to show
+    /// there, if it has one; otherwise the launcher is done.
+    pub fn perform(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<AnyView>> {
         match self {
-            Self::OpenApplication(launch) => launch.open(),
-            Self::RunCommand(command) => {
-                command.run(cx);
-                Ok(())
-            }
+            Self::OpenApplication(launch) => launch.open().map(|()| None),
+            Self::RunCommand(command) => Ok(command.run(window, cx)),
         }
     }
 }

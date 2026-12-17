@@ -6,7 +6,10 @@ use std::borrow::Cow;
 use gpui_kit::assets::icon_assets;
 use gpui_kit::{AssetSource, Result, SharedString};
 
-icon_assets!(ExtraIcons, [AppWindow, Calculator, Keyboard, Power]);
+icon_assets!(
+    ExtraIcons,
+    [AppWindow, Calculator, Keyboard, Power, TextCursorInput]
+);
 
 pub struct Assets;
 

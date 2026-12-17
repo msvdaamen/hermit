@@ -1,16 +1,19 @@
 //! The launcher window: opened and closed by the global hotkey, it searches
 //! the [`Catalog`] as the user types and opens the selected result. Above
 //! the results, the [calculator] answers what it can;
-//! choosing its answer copies it.
+//! choosing its answer copies it. A command may show a page of its own here,
+//! in place of the search.
 
 mod results;
 
 use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::base::{
-    Scrollbar, ScrollbarMode, TestSupportExt as _, VirtualListScrollHandle, v_flex, v_virtual_list,
+    Button, Scrollbar, ScrollbarMode, TestSupportExt as _, VirtualListScrollHandle, h_flex, v_flex,
+    v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -26,7 +29,7 @@ use self::results::{Results, Row, Selection};
 actions!(
     launcher,
     [
-        /// Clears the query, or closes the launcher when it is already empty.
+        /// Leaves the open page, else clears the query, else closes the launcher.
         Dismiss,
         SelectNext,
         SelectPrevious,
@@ -132,6 +135,9 @@ pub fn show(trigger: Trigger, cx: &mut App) {
     if is_open {
         return;
     }
+    let started = Instant::now();
+    // First of all: opening the launcher takes focus from the app the text is in.
+    hermit_selection::note_source(cx);
     // Picks up apps installed or removed since the last open; the list updates
     // in place when the scan finishes.
     search::refresh(cx);
@@ -154,7 +160,6 @@ pub fn show(trigger: Trigger, cx: &mut App) {
         )
     }
     .entered();
-    let started = Instant::now();
     match open(cx) {
         Ok((handle, kind)) => {
             span.record("window.kind", kind);
@@ -240,10 +245,19 @@ fn layer_shell_kind() -> WindowKind {
     })
 }
 
+/// What a command shows in place of the search.
+struct Page {
+    /// The command's.
+    title: SharedString,
+    view: AnyView,
+}
+
 struct LauncherView {
     /// What the user is searching for.
     query: Entity<InputState>,
     results: Results,
+    /// Over the search, whose query and results it leaves as they were.
+    page: Option<Page>,
     ranker: Ranker,
     scroll: VirtualListScrollHandle,
     /// The result rows' heights, and the rem size they were computed for.
@@ -296,6 +310,7 @@ impl LauncherView {
         let mut this = Self {
             query,
             results: Results::default(),
+            page: None,
             ranker: Ranker::new(),
             scroll: VirtualListScrollHandle::new(),
             row_sizes: None,
@@ -338,6 +353,10 @@ impl LauncherView {
     }
 
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.is_some() {
+            self.close_page(window, cx);
+            return;
+        }
         // Like other launchers: the first Escape clears a query, the next closes.
         if !self.query.read(cx).value().is_empty() {
             self.query
@@ -349,6 +368,13 @@ impl LauncherView {
         }
         self.close_reason = Some(CloseReason::Escape);
         window.remove_window();
+    }
+
+    /// Returns from a command's page to the search it was opened from.
+    fn close_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = None;
+        window.focus(&self.query.focus_handle(cx), cx);
+        cx.notify();
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -422,7 +448,8 @@ impl LauncherView {
         window.remove_window();
     }
 
-    /// Opens a listed item and closes the launcher, or says why it failed.
+    /// Opens a listed item and closes the launcher, or shows the item's page,
+    /// or says why it failed.
     fn open(&mut self, id: &ItemId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.results.select(id) {
             return;
@@ -433,10 +460,19 @@ impl LauncherView {
 
         let kind = item.kind().as_str();
         let _span = tracing::info_span!("launcher.open_item", item.kind = kind).entered();
-        match item.action().perform(cx) {
-            Ok(()) => {
+        match item.action().perform(window, cx) {
+            Ok(page) => {
                 metrics::count("hermit.launcher.item_opens", &[("item.kind", kind)]);
                 search::usage::record(item.id(), cx);
+                if let Some(view) = page {
+                    self.error = None;
+                    self.page = Some(Page {
+                        title: item.title().clone(),
+                        view,
+                    });
+                    cx.notify();
+                    return;
+                }
                 self.close_reason = Some(CloseReason::Opened);
                 window.remove_window();
             }
@@ -564,6 +600,41 @@ impl LauncherView {
         }
     }
 
+    /// The page's title, after a button that leads back to the search.
+    fn render_page_header(&self, title: &SharedString, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let item_hover = theme.item_hover;
+        h_flex()
+            .flex_shrink_0()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                Button::new("back")
+                    .accessibility_label("Back")
+                    // Escape does the same from the page, which keeps focus.
+                    .tab_stop(false)
+                    .size(rems(1.75))
+                    .rounded(theme.control_radius)
+                    .text_color(theme.muted_foreground)
+                    .hover(move |style| style.bg(item_hover))
+                    .child(IconName::ArrowLeft)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_page(window, cx))),
+            )
+            .child(
+                div()
+                    .id("page-title")
+                    .role(Role::Heading)
+                    .aria_label(title.clone())
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title.clone())
+                    .test_support(),
+            )
+    }
+
     /// Says why the list is empty: still loading, or nothing matches.
     fn render_empty_state(&self, cx: &mut Context<Self>) -> AnyElement {
         let query = self.query.read(cx).value();
@@ -609,19 +680,27 @@ impl Render for LauncherView {
         // field on every click. Keys reach the handlers below through the field,
         // which passes on what a single-line field has no use for: Up, Down, Page
         // Up and Page Down, Enter, and Escape when there is nothing to clear.
-        v_flex()
+        let launcher = v_flex()
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::dismiss))
+            .size_full()
+            .bg(cx.theme().background)
+            .shadow(cx.theme().glass_edge())
+            .text_color(cx.theme().foreground)
+            .rounded(cx.theme().window_radius);
+
+        if let Some(page) = &self.page {
+            return launcher
+                .child(self.render_page_header(&page.title, cx))
+                .child(div().flex_1().min_h_0().child(page.view.clone()));
+        }
+
+        launcher
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(Self::select_next_page))
             .on_action(cx.listener(Self::select_previous_page))
             .on_action(cx.listener(Self::confirm))
-            .size_full()
-            .bg(cx.theme().background)
-            .shadow(cx.theme().glass_edge())
-            .text_color(cx.theme().foreground)
-            .rounded(cx.theme().window_radius)
             .child(
                 div()
                     .border_b_1()
@@ -662,6 +741,7 @@ mod tests {
     use hermit_apps::Launch;
     use hermit_calculator::Rates;
     use hermit_search::{Catalog, ItemAction, ItemId, ItemKind, SearchItem, usage};
+    use hermit_selection::Reading;
 
     use super::LauncherView;
     use crate::commands::OPEN_SETTINGS;
@@ -877,6 +957,92 @@ mod tests {
         let windows = cx.update(|cx| cx.windows());
         assert_eq!(windows.len(), 1);
         assert_ne!(windows[0], handle);
+    }
+
+    const SELECT_ALL: &str = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    const COPY: &str = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+
+    fn open_selected_text(cx: &mut TestAppContext, reading: Reading) -> AnyWindowHandle {
+        cx.update(|cx| hermit_selection::init_for_test(reading, cx));
+        let catalog = Catalog::with_items(vec![
+            app("Files"),
+            Arc::new(SearchItem::from_command(
+                crate::commands::SHOW_SELECTED_TEXT,
+            )),
+        ]);
+        let handle = open_launcher_with(cx, catalog);
+        act(cx, handle, |window, cx| window.input("selected", cx)).unwrap();
+        act(cx, handle, |window, cx| window.press("enter", cx)).unwrap();
+        handle
+    }
+
+    #[gpui_kit::test]
+    fn the_selected_text_command_shows_the_text_and_escape_returns(cx: &mut TestAppContext) {
+        let text = "{\n  \"name\": \"Hermit\"\n}";
+        let handle = open_selected_text(cx, Reading::Text(text.into()));
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(window.find("page-title").label(), Some("Selected Text"));
+            assert!(window.try_find("no-selected-text").is_none());
+        })
+        .unwrap();
+
+        // The page has the keyboard, and shows the text: all of it can be copied.
+        act(cx, handle, |window, cx| {
+            window.press(SELECT_ALL, cx);
+            window.press(COPY, cx);
+        })
+        .unwrap();
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(text));
+
+        // It cannot be typed over.
+        act(cx, handle, |window, cx| {
+            window.input("x", cx);
+            window.press(SELECT_ALL, cx);
+            window.press(COPY, cx);
+        })
+        .unwrap();
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(text));
+
+        // Escape leads back to the search as it was, which can be typed in again.
+        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Selected Text"]);
+        })
+        .unwrap();
+        act(cx, handle, |window, cx| window.input("zzz", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(
+                window.find("empty-state").label(),
+                Some("No results for “selectedzzz”")
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_selected_text_command_says_when_there_is_none(cx: &mut TestAppContext) {
+        let handle = open_selected_text(cx, Reading::Nothing);
+        cx.update_window(handle, |_, window, _| {
+            let message = window.find("no-selected-text").label().map(str::to_owned);
+            assert!(message.is_some_and(|message| message.starts_with("No selected text found.")),);
+        })
+        .unwrap();
+        // Escape works there too.
+        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Selected Text"]);
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]

@@ -93,7 +93,15 @@ Arithmetic and conversions are worked out by [fend](https://github.com/printfn/f
 
 ### Commands
 
-Beside applications, the launcher lists Hermit's own commands. The first is **Hermit Settings** (found by typing "settings" or "preferences"), which opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
+Beside applications, the launcher lists Hermit's own commands. **Hermit Settings** (found by typing "settings" or "preferences") opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
+
+**Selected Text** shows the text selected in another app: select some, open Hermit and run the command. `Escape` goes back to the search. Hermit reads the text only when you run the command, and keeps it on your computer. How it gets at the text differs by platform:
+
+- **Linux:** from Wayland's primary selection, the text a middle click pastes. Most apps leave it in place when you deselect it, so the command shows what you selected last.
+- **macOS:** through the accessibility API. The first time, macOS asks you to allow Hermit under System Settings → Privacy & Security → Accessibility. Releases are not signed with a Developer ID, so macOS may ask again after an update. Chrome, its relatives and Electron apps describe a page only once asked to, so Hermit turns that on for the read and off again, which takes a few seconds.
+- **Windows:** through UI Automation. Apps running as administrator cannot be read.
+
+On macOS and Windows an app has to offer its selected text to assistive technology; one that does not looks to Hermit as if nothing were selected.
 
 ### Tray icon
 
@@ -112,7 +120,7 @@ Only one Hermit runs at a time: starting it again while it is running just exits
 
 ### Telemetry
 
-Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. Code records spans and events with [`tracing`](https://docs.rs/tracing); the `hermit-telemetry` crate (`crates/telemetry`) routes them to Sentry, and is the only crate that depends on the Sentry SDK. Metrics go through `hermit_telemetry::metrics`, because `tracing` has no metrics API.
+Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is text you selected in another app, nor the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. Code records spans and events with [`tracing`](https://docs.rs/tracing); the `hermit-telemetry` crate (`crates/telemetry`) routes them to Sentry, and is the only crate that depends on the Sentry SDK. Metrics go through `hermit_telemetry::metrics`, because `tracing` has no metrics API.
 
 About the machine, Hermit sends the app version, OS and version, and CPU architecture; it does not send the host name or IP address. File paths in log lines and crash reports show the home directory as `~`, so user names are not sent.
 
@@ -180,6 +188,7 @@ crates/
       commands.rs    # Hermit's own commands, listed in the launcher beside applications
       termination.rs # Quits cleanly on SIGTERM and SIGINT
   search/          # What the launcher searches: the catalog of apps and commands, fuzzy ranking, usage history, and the row that shows an item
+  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows), and the page that shows it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   apps/            # Finding and opening installed apps, and drawing their icons: .desktop (Linux), .app (macOS), Start menu (Windows)
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
@@ -201,8 +210,8 @@ packaging/
 
 Crates depend downwards only:
 
-- **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` Hermit's commands, gives `hotkey` the saved shortcut and saves the one the user records, and puts the rows of `search` and `calculator` in the launcher's list.
-- **Features** (`search`, `calculator`, `hotkey`) do not use one another or the app.
+- **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` Hermit's commands, gives `hotkey` the saved shortcut and saves the one the user records, puts the rows of `search` and `calculator` in the launcher's list, and opens the page of `selection` there.
+- **Features** (`search`, `calculator`, `selection`, `hotkey`) do not use one another or the app.
 - **Services** (`apps`, `desktop`) are used by the features: `search` lists what `apps` finds, and on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
 - **Foundations** (`ui`, `telemetry`, `base`) are used by anything, and use nothing above them.
 

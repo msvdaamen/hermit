@@ -4,7 +4,16 @@ use gpui_kit::assets::IconName;
 use hermit_search::Command;
 
 /// Every command, in the order the launcher lists them.
-pub const ALL: &[Command] = &[OPEN_SETTINGS];
+pub const ALL: &[Command] = &[SHOW_SELECTED_TEXT, OPEN_SETTINGS];
+
+/// Shows the text selected in another app.
+pub const SHOW_SELECTED_TEXT: Command = Command::page(
+    "show_selected_text",
+    "Selected Text",
+    IconName::TextCursorInput,
+    hermit_selection::open_page,
+)
+.with_keywords(&["Current Selection", "Highlighted"]);
 
 /// Opens Hermit's settings window.
 pub const OPEN_SETTINGS: Command = Command::new(
