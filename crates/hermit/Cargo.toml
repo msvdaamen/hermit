@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+hermit-apps.workspace = true
 hermit-base.workspace = true
 hermit-calculator.workspace = true
 hermit-desktop.workspace = true
