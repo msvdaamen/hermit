@@ -375,7 +375,7 @@ fn with_unix_line_ends(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
+    use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -408,11 +408,19 @@ mod tests {
         field: HWND,
         thread_id: u32,
         thread: Option<thread::JoinHandle<()>>,
+        _turn: MutexGuard<'static, ()>,
     }
+
+    /// Held by the test whose window is open. UI Automation is started anew by
+    /// each, which fails now and then when several do so at once; Hermit has
+    /// one thread at it at a time.
+    static TURN: Mutex<()> = Mutex::new(());
 
     impl FieldWindow {
         /// Shows `text`, of which everything from `selected_from` is selected.
         fn open(text: &'static str, selected_from: usize) -> Self {
+            // A test that failed leaves nothing behind that matters here.
+            let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
             let (created, windows) = mpsc::channel();
             let thread = thread::spawn(move || {
                 // SAFETY: both windows are used and destroyed on this thread,
@@ -451,6 +459,7 @@ mod tests {
                 field: HWND(field as *mut _),
                 thread_id,
                 thread: Some(thread),
+                _turn: turn,
             }
         }
     }
