@@ -3,9 +3,11 @@
 //! history of what the user opened, the ranking that orders them for a
 //! query, and the row that shows one.
 //!
-//! This crate knows no source by name. A source declares the [`ItemKind`] of
-//! its items, builds them as [`SearchItem`]s with the [`ItemAction`] that
-//! opens each, and is handed to [`init`] as a [`Source`].
+//! This crate knows no source by name, and depends on none. A crate with
+//! items for the launcher depends on this one: it declares the [`ItemKind`]
+//! of its items, builds them as [`SearchItem`]s with the [`ItemAction`] that
+//! opens each, and offers them as a [`Source`], which the app hands to
+//! [`init`].
 
 mod catalog;
 mod command;

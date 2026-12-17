@@ -743,11 +743,10 @@ mod tests {
     use hermit_selection::Reading;
 
     use super::LauncherView;
-    use crate::applications;
     use crate::commands::OPEN_SETTINGS;
 
     fn app(title: &str) -> Arc<SearchItem> {
-        Arc::new(applications::placeholder(title))
+        Arc::new(hermit_apps::placeholder(title))
     }
 
     fn catalog(titles: &[&str]) -> Catalog {
@@ -926,7 +925,7 @@ mod tests {
         .unwrap();
         // Nor does it count as opened.
         cx.update(|cx| {
-            let firefox = ItemId::new(applications::KIND, "Firefox");
+            let firefox = ItemId::new(hermit_apps::APPLICATION, "Firefox");
             assert_eq!(usage::get(cx).score(&firefox, SystemTime::now()), 0.);
         });
     }
