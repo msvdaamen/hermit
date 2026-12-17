@@ -37,6 +37,11 @@ from above it, the app hands it over: what the launcher lists is given to `searc
 each kind of item, and the saved shortcut to `hotkey`, which never reads the preferences. README.md
 says which crates may use which.
 
+The one feature another may depend on is `search`: a crate with items for the launcher builds
+them from the types of `search` and offers them to the app, which registers them. `crates/apps`
+offers a `Source`, and `crates/selection` a `Command` for the app to list among Hermit's own.
+`search` depends on no such crate.
+
 What a crate offers other crates' tests (a fake backend, a temporary folder) sits behind its
 `test-support` feature, as `#[cfg(any(test, feature = "test-support"))]`, and the crates that test
 with it turn the feature on under `[dev-dependencies]`. A release build has none of it.

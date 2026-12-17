@@ -185,13 +185,12 @@ crates/
       settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
       onboarding.rs  # The setup window shown on the first start: hotkey and start at login
       preferences.rs # What the user chose in settings, kept in a JSON file
-      applications.rs # Installed applications, as the items the launcher lists
       commands.rs    # Hermit's own commands, listed in the launcher beside applications
       termination.rs # Quits cleanly on SIGTERM and SIGINT
   search/          # What the launcher searches: the catalog of what each source lists, fuzzy ranking, usage history, and the row that shows an item
-  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows), and the page that shows it
+  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows), and the command and page that show it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
-  apps/            # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
+  apps/            # Installed apps, found, opened and listed in the launcher: .desktop (Linux), .app (macOS), Start menu (Windows)
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
   desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry (Linux)
   icons/           # Icons drawn sharp at the size they are shown at: image files per size, and the app icons only macOS and Windows can draw
@@ -212,9 +211,9 @@ packaging/
 
 Crates depend downwards only:
 
-- **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` its sources (the applications `apps` finds, and Hermit's commands), gives `hotkey` the saved shortcut and saves the one the user records, puts the rows of `search` and `calculator` in the launcher's list, and opens the page of `selection` there.
-- **Features** (`search`, `calculator`, `selection`, `hotkey`) do not use one another or the app.
-- **Services** (`apps`, `desktop`) are used by the app and the features: the app makes what `apps` finds into items for `search`, which knows no source by name, and on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
+- **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands, its own and the one `selection` offers), gives `hotkey` the saved shortcut and saves the one the user records, and puts the rows of `search` and `calculator` in the launcher's list.
+- **Features** (`search`, `apps`, `calculator`, `selection`, `hotkey`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` and `selection` do. `search` uses no feature, and knows no source by name.
+- **Services** (`desktop`) are used by the features: on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
 - **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing

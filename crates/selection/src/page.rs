@@ -12,7 +12,7 @@ use crate::{Reading, read};
 
 /// Reads the selected text and makes the page that shows it, with keyboard
 /// focus.
-pub fn open_page(window: &mut Window, cx: &mut App) -> AnyView {
+pub(crate) fn open(window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| SelectedTextPage::new(window, cx)).into()
 }
 

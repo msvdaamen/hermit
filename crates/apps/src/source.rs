@@ -1,26 +1,28 @@
-//! Installed applications, listed in the launcher: what `hermit_apps` finds,
-//! as the items `hermit_search` lists.
+//! Applications as the launcher lists them: each one [`discover`] finds, as
+//! an item `hermit_search` ranks, shows and opens.
 
 use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{AnyView, App, Window};
-use hermit_apps::{Application, Launch};
 use hermit_search::{ItemAction, ItemId, ItemKind, SearchItem, Source};
 use hermit_telemetry::metrics;
 
+use crate::{Application, Launch, discover};
+
 /// The kind of an application's item.
-pub const KIND: ItemKind = ItemKind::new(
+pub const APPLICATION: ItemKind = ItemKind::new(
     "application",
     "Application",
     "Applications",
     IconName::AppWindow,
 );
 
-/// The installed applications, read again each time the launcher opens, so
-/// apps installed or removed since show up.
+/// The installed applications, for the app to hand to `hermit_search::init`.
+/// They are read again each time the launcher opens, so apps installed or
+/// removed since show up.
 pub fn source() -> Source {
-    Source::scanned(KIND, scan)
+    Source::scanned(APPLICATION, scan)
 }
 
 /// Reads the installed applications, sorted by name. Blocks on the file
@@ -28,7 +30,7 @@ pub fn source() -> Source {
 fn scan() -> Vec<SearchItem> {
     let span = tracing::info_span!("apps.discover", apps.count = tracing::field::Empty).entered();
     let started = Instant::now();
-    let items: Vec<_> = hermit_apps::discover().into_iter().map(item).collect();
+    let items: Vec<_> = discover().into_iter().map(item).collect();
     span.record("apps.count", items.len());
     metrics::duration("hermit.apps.discover.duration", started.elapsed(), &[]);
     tracing::debug!("found {} applications", items.len());
@@ -36,14 +38,14 @@ fn scan() -> Vec<SearchItem> {
 }
 
 fn item(application: Application) -> SearchItem {
-    let id = ItemId::new(KIND, application.id());
+    let id = ItemId::new(APPLICATION, application.id());
     let title = application.name().clone();
     let subtitle = application.description().cloned();
     let keywords = application.keywords().to_vec();
     let icon = application.icon().cloned();
     SearchItem::new(
         id,
-        KIND,
+        APPLICATION,
         title,
         subtitle,
         &keywords,
@@ -62,12 +64,13 @@ impl ItemAction for OpenApplication {
     }
 }
 
-/// An application that cannot be opened, for tests that list some.
-#[cfg(test)]
+/// An application that cannot be opened, for tests that list some. Its id
+/// is its `title`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn placeholder(title: &str) -> SearchItem {
     SearchItem::new(
-        ItemId::new(KIND, title),
-        KIND,
+        ItemId::new(APPLICATION, title),
+        APPLICATION,
         title.to_owned().into(),
         None,
         &[],
@@ -79,20 +82,22 @@ pub fn placeholder(title: &str) -> SearchItem {
 mod tests {
     use hermit_search::ItemId;
 
-    use super::{KIND, placeholder};
+    use super::{APPLICATION, placeholder};
 
     #[test]
     fn an_application_keeps_the_id_its_usage_is_remembered_by() {
         // `usage.json` is keyed by these strings: another kind id would
         // forget every app the user opened.
-        let id = serde_json::to_string(&ItemId::new(KIND, "firefox.desktop")).unwrap();
+        let id = serde_json::to_string(&ItemId::new(APPLICATION, "firefox.desktop")).unwrap();
         assert_eq!(id, r#""application:firefox.desktop""#);
-        assert_eq!(placeholder("Firefox").id(), &ItemId::new(KIND, "Firefox"));
+        assert_eq!(
+            placeholder("Firefox").id(),
+            &ItemId::new(APPLICATION, "Firefox")
+        );
     }
 
     #[test]
     fn telemetry_names_applications_as_before() {
-        assert_eq!(KIND.as_str(), "application");
-        assert_eq!(hermit_search::COMMAND.as_str(), "command");
+        assert_eq!(APPLICATION.as_str(), "application");
     }
 }

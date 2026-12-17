@@ -1,7 +1,6 @@
 // Release builds on Windows run without a console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod applications;
 mod commands;
 mod launcher;
 mod onboarding;
@@ -122,7 +121,7 @@ fn main() {
             });
             theme::init(cx);
             // In the order the launcher lists their sections.
-            hermit_search::init([applications::source(), commands::source()], cx);
+            hermit_search::init([hermit_apps::source(), commands::source()], cx);
             hermit_calculator::init(cx);
             launcher::init(cx);
             settings::init(cx);

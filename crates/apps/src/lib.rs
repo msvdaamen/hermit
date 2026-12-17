@@ -1,14 +1,20 @@
-//! Installed applications: finding them and opening them.
+//! Installed applications: finding them, opening them, and listing them in
+//! the launcher.
 //!
 //! Each platform has its own idea of an installed application: a `.desktop`
 //! entry on Linux, an `.app` bundle on macOS, a Start menu shortcut on Windows.
 //! [`discover`] reads them into [`Application`]s, each with the [`IconSet`]
 //! that `hermit_icons` draws its icon from, and [`Launch::open`] opens one.
+//!
+//! The app sees none of that: [`source()`] is all of them as items of the
+//! launcher, of the kind [`APPLICATION`], which the app hands to
+//! `hermit_search`.
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod source;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -22,8 +28,12 @@ use windows as platform;
 use gpui_kit::SharedString;
 use hermit_icons::IconSet;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::source::placeholder;
+pub use crate::source::{APPLICATION, source};
+
 /// An installed application, as the platform describes it.
-pub struct Application {
+struct Application {
     id: SharedString,
     name: SharedString,
     description: Option<SharedString>,
@@ -35,55 +45,55 @@ pub struct Application {
 impl Application {
     /// Identifies the application across rescans: the desktop file id on
     /// Linux, the bundle or shortcut path elsewhere.
-    pub fn id(&self) -> &SharedString {
+    fn id(&self) -> &SharedString {
         &self.id
     }
 
-    pub fn name(&self) -> &SharedString {
+    fn name(&self) -> &SharedString {
         &self.name
     }
 
     /// A short description, such as "Web Browser".
-    pub fn description(&self) -> Option<&SharedString> {
+    fn description(&self) -> Option<&SharedString> {
         self.description.as_ref()
     }
 
     /// Other words the application should be found by.
-    pub fn keywords(&self) -> &[SharedString] {
+    fn keywords(&self) -> &[SharedString] {
         &self.keywords
     }
 
     /// The application's icon, as image files (PNG or SVG) per size, or the
     /// app bundle (macOS) or shortcut (Windows) whose icon the system draws.
-    pub fn icon(&self) -> Option<&IconSet> {
+    fn icon(&self) -> Option<&IconSet> {
         self.icon.as_ref()
     }
 
-    pub fn into_launch(self) -> Launch {
+    fn into_launch(self) -> Launch {
         self.launch
     }
 }
 
 /// How to open an application.
 #[derive(PartialEq, Eq)]
-pub struct Launch(platform::Launch);
+struct Launch(platform::Launch);
 
 impl Launch {
     /// Starts the application, detached from Hermit.
-    pub fn open(&self) -> anyhow::Result<()> {
+    fn open(&self) -> anyhow::Result<()> {
         platform::open(&self.0)
     }
 
     /// Stands in for a real app in tests. Opening it fails on every platform.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn placeholder() -> Self {
+    fn placeholder() -> Self {
         Self(platform::Launch::default())
     }
 }
 
 /// Reads the installed applications, sorted by name. Blocks on the file
 /// system, so call it off the main thread.
-pub fn discover() -> Vec<Application> {
+fn discover() -> Vec<Application> {
     let mut applications = platform::discover();
     applications.sort_by_cached_key(|application| application.name.to_lowercase());
     applications

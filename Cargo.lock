@@ -3848,7 +3848,10 @@ dependencies = [
  "gpui-kit",
  "hermit-base",
  "hermit-icons",
+ "hermit-search",
+ "hermit-telemetry",
  "image",
+ "serde_json",
  "tracing",
 ]
 
@@ -3963,6 +3966,7 @@ dependencies = [
  "anyhow",
  "futures",
  "gpui-kit",
+ "hermit-search",
  "hermit-ui",
  "objc2-app-kit 0.3.2",
  "objc2-application-services",

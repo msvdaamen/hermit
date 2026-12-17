@@ -181,13 +181,12 @@ mod tests {
     use hermit_calculator::AnswerKind;
 
     use super::*;
-    use crate::applications;
     use crate::commands::OPEN_SETTINGS;
 
     fn items(titles: &[&str]) -> Vec<Arc<SearchItem>> {
         titles
             .iter()
-            .map(|title| Arc::new(applications::placeholder(title)))
+            .map(|title| Arc::new(hermit_apps::placeholder(title)))
             .collect()
     }
 
@@ -372,9 +371,9 @@ mod tests {
     #[test]
     fn selects_an_item_by_id() {
         let mut results = results("", &items(&["A", "B"]));
-        assert!(results.select(&ItemId::new(applications::KIND, "B")));
+        assert!(results.select(&ItemId::new(hermit_apps::APPLICATION, "B")));
         assert_eq!(selected(&results).as_deref(), Some("B"));
-        assert!(!results.select(&ItemId::new(applications::KIND, "Z")));
+        assert!(!results.select(&ItemId::new(hermit_apps::APPLICATION, "Z")));
         assert_eq!(selected(&results).as_deref(), Some("B"));
     }
 }
