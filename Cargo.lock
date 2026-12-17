@@ -3847,12 +3847,9 @@ dependencies = [
  "futures",
  "gpui-kit",
  "hermit-base",
+ "hermit-icons",
  "image",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
  "tracing",
- "windows 0.62.2",
 ]
 
 [[package]]
@@ -3922,6 +3919,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hermit-icons"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "hermit-release"
 version = "0.0.0"
 dependencies = [
@@ -3939,6 +3949,7 @@ dependencies = [
  "gpui-kit",
  "hermit-apps",
  "hermit-base",
+ "hermit-icons",
  "hermit-telemetry",
  "hermit-ui",
  "nucleo-matcher",

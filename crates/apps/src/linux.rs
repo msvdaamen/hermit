@@ -70,10 +70,6 @@ pub(super) fn discover() -> Vec<Application> {
         .collect()
 }
 
-pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    icon::draw(path, pixels)
-}
-
 pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
     let argv = if launch.terminal {
         in_terminal(&launch.argv, |program| find_program(program).is_some())

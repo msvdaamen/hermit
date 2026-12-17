@@ -1,6 +1,6 @@
 [package]
 name = "hermit-apps"
-description = "Installed applications: finding them, drawing their icons and opening them"
+description = "Installed applications: finding them and opening them"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -11,10 +11,10 @@ test-support = []
 
 [dependencies]
 hermit-base.workspace = true
+hermit-icons.workspace = true
 
 anyhow.workspace = true
 gpui-kit.workspace = true
-image.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -22,11 +22,5 @@ ashpd.workspace = true
 freedesktop-desktop-entry.workspace = true
 freedesktop-icons.workspace = true
 futures.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2.workspace = true
-objc2-app-kit.workspace = true
-objc2-foundation.workspace = true
-
-[target.'cfg(target_os = "windows")'.dependencies]
-windows.workspace = true
+# Reads a bitmap icon's size from its header.
+image.workspace = true

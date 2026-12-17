@@ -6,7 +6,7 @@ use gpui_kit::base::{TestSupportExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use hermit_apps::crisp_image;
+use hermit_icons::crisp_image;
 use hermit_ui::theme::ActiveTheme;
 
 use crate::SearchItem;

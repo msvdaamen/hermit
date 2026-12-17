@@ -1,9 +1,7 @@
 //! Applications from `.app` bundles in the standard application folders.
 //!
 //! Names come from the bundle's file name. Icons are the bundle itself: macOS
-//! draws them when a result is shown (see [`icon`]).
-
-mod icon;
+//! draws them when a result is shown (see `hermit_icons`).
 
 use std::collections::HashSet;
 use std::env;
@@ -14,8 +12,8 @@ use std::process::{Command, Stdio};
 use anyhow::Context as _;
 
 use super::Application;
-use crate::icon_set::IconSet;
 use hermit_base::private_path;
+use hermit_icons::IconSet;
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) struct Launch {
@@ -60,10 +58,6 @@ pub(super) fn open(launch: &Launch) -> anyhow::Result<()> {
         .with_context(|| format!("opening {}", private_path(&launch.bundle)))?;
     super::reap(child, || ());
     Ok(())
-}
-
-pub(super) fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    icon::draw(path, pixels)
 }
 
 fn application(bundle: &Path) -> Option<Application> {

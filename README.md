@@ -70,8 +70,8 @@ Type to fuzzy-search: the start of a name (`fire` for Firefox), its initials (`v
 Hermit finds applications the way each platform lists them:
 
 - **Linux:** `.desktop` entries in `$XDG_DATA_HOME/applications` and each `$XDG_DATA_DIRS/applications` (Flatpak exports included), following the Desktop Entry spec: hidden and `NoDisplay` entries, `OnlyShowIn`/`NotShowIn` for other desktops, and entries whose `TryExec` program is missing are left out. Icons come from your icon theme (Plasma's setting on KDE, the GNOME setting elsewhere). Apps marked `Terminal=true` open in the first terminal found: `xdg-terminal-exec`, Konsole, Ptyxis, Console, GNOME Terminal, kitty, Alacritty, foot or WezTerm.
-- **macOS:** `.app` bundles in `/Applications`, `/System/Applications` (and their `Utilities` folders) and `~/Applications`. No icons yet.
-- **Windows:** Start menu shortcuts, for all users and for you. No icons yet.
+- **macOS:** `.app` bundles in `/Applications`, `/System/Applications` (and their `Utilities` folders) and `~/Applications`. macOS draws each app's icon, as Finder shows it.
+- **Windows:** Start menu shortcuts, for all users and for you. Windows draws each shortcut's icon, as Start shows it.
 
 **Known gap (Wayland):** Hermit does not yet pass an activation token to the apps it opens, because GPUI has no public API to request one. A new window usually still gets focus, but an app that is already running (say Firefox, behind other windows) may only flash in the taskbar instead of coming to the front.
 
@@ -190,9 +190,10 @@ crates/
   search/          # What the launcher searches: the catalog of apps and commands, fuzzy ranking, usage history, and the row that shows an item
   selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows), and the page that shows it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
-  apps/            # Finding and opening installed apps, and drawing their icons: .desktop (Linux), .app (macOS), Start menu (Windows)
+  apps/            # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
   desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry (Linux)
+  icons/           # Icons drawn sharp at the size they are shown at: image files per size, and the app icons only macOS and Windows can draw
   ui/              # Hermit's look: theme, shared controls (search field, section header, buttons, switch, keycaps, title bar) and embedded icons
   telemetry/       # tracing subscriber and Sentry
   base/            # Shared by every crate: the app id, the version, Hermit's files, and paths safe to log
@@ -213,7 +214,7 @@ Crates depend downwards only:
 - **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` Hermit's commands, gives `hotkey` the saved shortcut and saves the one the user records, puts the rows of `search` and `calculator` in the launcher's list, and opens the page of `selection` there.
 - **Features** (`search`, `calculator`, `selection`, `hotkey`) do not use one another or the app.
 - **Services** (`apps`, `desktop`) are used by the features: `search` lists what `apps` finds, and on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
-- **Foundations** (`ui`, `telemetry`, `base`) are used by anything, and use nothing above them.
+- **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing
 
