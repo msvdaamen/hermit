@@ -184,13 +184,13 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::{HALF_LIFE, Usage, contents, load, open};
-    use crate::{ItemId, ItemKind};
+    use crate::{COMMAND, ItemId};
     use hermit_base::storage::{TestDir, write_atomically};
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
     fn id(key: &str) -> ItemId {
-        ItemId::new(ItemKind::Application, key)
+        ItemId::new(COMMAND, key)
     }
 
     fn start() -> SystemTime {

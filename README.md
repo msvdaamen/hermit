@@ -185,9 +185,10 @@ crates/
       settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
       onboarding.rs  # The setup window shown on the first start: hotkey and start at login
       preferences.rs # What the user chose in settings, kept in a JSON file
+      applications.rs # Installed applications, as the items the launcher lists
       commands.rs    # Hermit's own commands, listed in the launcher beside applications
       termination.rs # Quits cleanly on SIGTERM and SIGINT
-  search/          # What the launcher searches: the catalog of apps and commands, fuzzy ranking, usage history, and the row that shows an item
+  search/          # What the launcher searches: the catalog of what each source lists, fuzzy ranking, usage history, and the row that shows an item
   selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows), and the page that shows it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   apps/            # Finding and opening installed apps: .desktop (Linux), .app (macOS), Start menu (Windows)
@@ -211,9 +212,9 @@ packaging/
 
 Crates depend downwards only:
 
-- **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` Hermit's commands, gives `hotkey` the saved shortcut and saves the one the user records, puts the rows of `search` and `calculator` in the launcher's list, and opens the page of `selection` there.
+- **The app** (`hermit`) uses the features, and is the only place two of them meet: it gives `search` its sources (the applications `apps` finds, and Hermit's commands), gives `hotkey` the saved shortcut and saves the one the user records, puts the rows of `search` and `calculator` in the launcher's list, and opens the page of `selection` there.
 - **Features** (`search`, `calculator`, `selection`, `hotkey`) do not use one another or the app.
-- **Services** (`apps`, `desktop`) are used by the features: `search` lists what `apps` finds, and on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
+- **Services** (`apps`, `desktop`) are used by the app and the features: the app makes what `apps` finds into items for `search`, which knows no source by name, and on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
 - **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing
