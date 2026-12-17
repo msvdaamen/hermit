@@ -27,7 +27,7 @@ impl Source {
     pub fn fixed(kind: ItemKind, items: impl IntoIterator<Item = SearchItem>) -> Self {
         Self {
             kind,
-            items: Items::Fixed(items.into_iter().map(Arc::new).collect()),
+            items: Items::Fixed(listed(kind, items)),
         }
     }
 
@@ -44,4 +44,31 @@ impl Source {
             items: Items::Scanned(Arc::new(scan)),
         }
     }
+}
+
+/// What a source of `kind` listed, as the catalog holds it. An item of
+/// another kind is the source's mistake, and is left out: the catalog
+/// replaces a source's items by their kind, so it would never be replaced,
+/// and each scan would list it once more.
+pub(crate) fn listed(
+    kind: ItemKind,
+    items: impl IntoIterator<Item = SearchItem>,
+) -> Vec<Arc<SearchItem>> {
+    let mut strays = 0;
+    let items = items
+        .into_iter()
+        .filter(|item| {
+            let is_own = item.kind() == kind;
+            strays += usize::from(!is_own);
+            is_own
+        })
+        .map(Arc::new)
+        .collect();
+    if strays > 0 {
+        tracing::error!(
+            "left out {strays} items the source of kind {} listed under another kind",
+            kind.as_str()
+        );
+    }
+    items
 }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-use crate::source::{Items, Scan};
+use crate::source::{Items, Scan, listed};
 use crate::{ItemKind, SearchItem, Source};
 
 /// Every item the launcher can find. Observe it to learn when a source has
@@ -154,12 +154,9 @@ pub fn refresh(cx: &mut App) {
         .collect();
 
     for (kind, scan) in idle {
-        let scan = cx.background_executor().spawn(async move {
-            scan()
-                .into_iter()
-                .map(Arc::new)
-                .collect::<Vec<Arc<SearchItem>>>()
-        });
+        let scan = cx
+            .background_executor()
+            .spawn(async move { listed(kind, scan()) });
         cx.spawn(async move |cx| {
             let items = scan.await;
             cx.update(|cx| {
@@ -195,7 +192,7 @@ mod tests {
     const BOOKMARK: ItemKind = ItemKind::new("bookmark", "Bookmark", "Bookmarks", IconName::Star);
     const NOTE: ItemKind = ItemKind::new("note", "Note", "Notes", IconName::File);
 
-    #[derive(PartialEq)]
+    #[derive(PartialEq, Eq)]
     struct Open;
 
     impl ItemAction for Open {
@@ -230,6 +227,17 @@ mod tests {
                 .map(|item| item.title().to_string())
                 .collect()
         })
+    }
+
+    /// Counts how often the catalog's observers are told of a change.
+    fn count_changes(cx: &mut App) -> Arc<AtomicUsize> {
+        let changes = Arc::new(AtomicUsize::new(0));
+        let counted = changes.clone();
+        cx.observe_global::<Catalog>(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+        })
+        .detach();
+        changes
     }
 
     /// A catalog whose only source lists `kind`, and has not been scanned.
@@ -310,10 +318,13 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_refresh_lists_what_a_source_finds_now(cx: &mut TestAppContext) {
-        static SCANS: AtomicUsize = AtomicUsize::new(0);
-        let scan = || match SCANS.fetch_add(1, Ordering::SeqCst) {
-            0 => vec![item(NOTE, "Groceries")],
-            _ => vec![item(NOTE, "Groceries"), item(NOTE, "Ideas")],
+        let scans = Arc::new(AtomicUsize::new(0));
+        let scan = {
+            let scans = scans.clone();
+            move || match scans.fetch_add(1, Ordering::SeqCst) {
+                0 => vec![item(NOTE, "Groceries")],
+                _ => vec![item(NOTE, "Groceries"), item(NOTE, "Ideas")],
+            }
         };
         cx.update(|cx| init([Source::scanned(NOTE, scan)], cx));
         cx.run_until_parked();
@@ -325,46 +336,63 @@ mod tests {
             refresh(cx);
         });
         cx.run_until_parked();
-        assert_eq!(SCANS.load(Ordering::SeqCst), 2);
+        assert_eq!(scans.load(Ordering::SeqCst), 2);
         assert_eq!(titles(cx), ["Groceries", "Ideas"]);
     }
 
     #[gpui_kit::test]
     fn a_rescan_that_finds_nothing_new_leaves_the_catalog_alone(cx: &mut TestAppContext) {
-        static CHANGES: AtomicUsize = AtomicUsize::new(0);
-        cx.update(|cx| {
+        let changes = cx.update(|cx| {
             init(
                 [Source::scanned(NOTE, || vec![item(NOTE, "Groceries")])],
                 cx,
             );
-            cx.observe_global::<Catalog>(|_| {
-                CHANGES.fetch_add(1, Ordering::SeqCst);
-            })
-            .detach();
+            count_changes(cx)
         });
         cx.run_until_parked();
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 1);
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
 
         // An open launcher would rank and draw the same list again.
         cx.update(refresh);
         cx.run_until_parked();
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 1);
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
     }
 
     #[gpui_kit::test]
     fn a_first_scan_that_finds_nothing_still_tells_observers(cx: &mut TestAppContext) {
-        static CHANGES: AtomicUsize = AtomicUsize::new(0);
-        cx.update(|cx| {
+        let changes = cx.update(|cx| {
             init([Source::scanned(NOTE, Vec::new)], cx);
-            cx.observe_global::<Catalog>(|_| {
-                CHANGES.fetch_add(1, Ordering::SeqCst);
-            })
-            .detach();
+            count_changes(cx)
         });
         cx.run_until_parked();
         // An open launcher stops saying it is loading.
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 1);
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
         assert!(!cx.update(|cx| cx.global::<Catalog>().is_loading()));
+    }
+
+    #[gpui_kit::test]
+    fn an_item_of_another_sources_kind_is_left_out(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            init(
+                [
+                    Source::scanned(NOTE, || vec![item(NOTE, "Ideas"), item(BOOKMARK, "Stray")]),
+                    Source::fixed(BOOKMARK, [item(BOOKMARK, "Rust"), item(NOTE, "Stray")]),
+                ],
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(titles(cx), ["Ideas", "Rust"]);
+
+        // Kept, it would be listed once more by every scan: the catalog
+        // replaces a source's items by their kind.
+        let changes = cx.update(|cx| {
+            refresh(cx);
+            count_changes(cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(titles(cx), ["Ideas", "Rust"]);
+        assert_eq!(changes.load(Ordering::SeqCst), 0);
     }
 
     #[gpui_kit::test]

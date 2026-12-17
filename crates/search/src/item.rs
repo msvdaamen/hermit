@@ -95,8 +95,8 @@ impl From<&ItemId> for ElementId {
 
 /// What opening an item does.
 ///
-/// An item takes an action that is `PartialEq` too, so a rescan can tell an
-/// item that opens something else from one that did not change.
+/// An item takes an action that is `Eq` too, so a rescan can tell an item
+/// that opens something else from one that did not change.
 pub trait ItemAction: Send + Sync + 'static {
     /// Opens the item from the launcher's `window`. Returns the page to show
     /// there, if it has one; otherwise the launcher is done.
@@ -111,7 +111,7 @@ trait DynAction: ItemAction {
     fn equals(&self, other: &dyn DynAction) -> bool;
 }
 
-impl<T: ItemAction + PartialEq> DynAction for T {
+impl<T: ItemAction + Eq> DynAction for T {
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -158,7 +158,7 @@ impl SearchItem {
         title: SharedString,
         subtitle: Option<SharedString>,
         terms: &[SharedString],
-        action: impl ItemAction + PartialEq,
+        action: impl ItemAction + Eq,
     ) -> Self {
         let match_text = std::iter::once(&title)
             .chain(&subtitle)
@@ -251,7 +251,7 @@ mod tests {
 
     const NOTE: ItemKind = ItemKind::new("note", "Note", "Notes", IconName::File);
 
-    #[derive(PartialEq)]
+    #[derive(PartialEq, Eq)]
     struct OpenNote(u32);
 
     impl ItemAction for OpenNote {
@@ -260,7 +260,7 @@ mod tests {
         }
     }
 
-    #[derive(PartialEq)]
+    #[derive(PartialEq, Eq)]
     struct DeleteNote(u32);
 
     impl ItemAction for DeleteNote {
@@ -269,7 +269,7 @@ mod tests {
         }
     }
 
-    fn note(action: impl ItemAction + PartialEq) -> SearchItem {
+    fn note(action: impl ItemAction + Eq) -> SearchItem {
         SearchItem::new(
             ItemId::new(NOTE, "groceries"),
             NOTE,
