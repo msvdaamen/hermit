@@ -12,6 +12,7 @@ test-support = []
 [dependencies]
 hermit-apps.workspace = true
 hermit-base.workspace = true
+hermit-icons.workspace = true
 hermit-telemetry.workspace = true
 hermit-ui.workspace = true
 

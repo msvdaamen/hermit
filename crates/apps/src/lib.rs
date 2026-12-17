@@ -1,12 +1,10 @@
-//! Installed applications: finding them, drawing their icons and opening them.
+//! Installed applications: finding them and opening them.
 //!
 //! Each platform has its own idea of an installed application: a `.desktop`
 //! entry on Linux, an `.app` bundle on macOS, a Start menu shortcut on Windows.
-//! [`discover`] reads them into [`Application`]s, [`crisp_image()`] draws an
-//! application's icon, and [`Launch::open`] opens one.
+//! [`discover`] reads them into [`Application`]s, each with the [`IconSet`]
+//! that `hermit_icons` draws its icon from, and [`Launch::open`] opens one.
 
-mod crisp_image;
-mod icon_set;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -21,12 +19,8 @@ use macos as platform;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
-use std::path::Path;
-
 use gpui_kit::SharedString;
-
-pub use crate::crisp_image::crisp_image;
-pub use crate::icon_set::IconSet;
+use hermit_icons::IconSet;
 
 /// An installed application, as the platform describes it.
 pub struct Application {
@@ -85,15 +79,6 @@ impl Launch {
     pub fn placeholder() -> Self {
         Self(platform::Launch::default())
     }
-}
-
-/// Draws an icon only the system can draw, such as the app bundle (macOS) or
-/// shortcut (Windows) an [`Application::icon`] names, as a `pixels` square. `None` when
-/// `path` is an ordinary image file.
-///
-/// Blocks on the system, so call it off the main thread.
-fn draw_icon(path: &Path, pixels: u32) -> Option<anyhow::Result<image::RgbaImage>> {
-    platform::draw_icon(path, pixels)
 }
 
 /// Reads the installed applications, sorted by name. Blocks on the file
