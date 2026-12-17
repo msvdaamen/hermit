@@ -239,7 +239,14 @@ impl Reader {
                 .focused
                 .as_ref()
                 .and_then(|focused| selected_text_around(&self.automation, focused, deadline))
-                .or_else(|| selected_text_within(&self.automation, self.window, deadline));
+                .or_else(|| {
+                    selected_text_within(&self.automation, self.window, deadline)
+                        .inspect_err(|error| {
+                            tracing::debug!("could not search the window for text: {error}");
+                        })
+                        .ok()
+                        .flatten()
+                });
             if text.is_some() || Instant::now() >= deadline {
                 return text;
             }
@@ -313,27 +320,27 @@ fn selected_text_around(
     None
 }
 
-/// The first text selected anywhere in `window`.
+/// The first text selected anywhere in `window`. Fails when the window cannot
+/// be searched, such as once it has closed.
 fn selected_text_within(
     automation: &IUIAutomation2,
     window: HWND,
     deadline: Instant,
-) -> Option<String> {
+) -> Result<Option<String>> {
     // SAFETY: plain calls on interfaces this thread holds. A window that has
     // closed is refused.
     let holders = unsafe {
         let holds_text = automation
-            .CreatePropertyCondition(UIA_IsTextPatternAvailablePropertyId, &VARIANT::from(true))
-            .ok()?;
-        let window = automation.ElementFromHandle(window).ok()?;
-        window.FindAll(TreeScope_Descendants, &holds_text).ok()?
+            .CreatePropertyCondition(UIA_IsTextPatternAvailablePropertyId, &VARIANT::from(true))?;
+        let window = automation.ElementFromHandle(window)?;
+        window.FindAll(TreeScope_Descendants, &holds_text)?
     };
     // SAFETY: as above.
-    let count = unsafe { holders.Length() }.ok()?;
-    (0..count)
+    let count = unsafe { holders.Length() }?;
+    Ok((0..count)
         .take_while(|_| Instant::now() < deadline)
         .filter_map(|ix| unsafe { holders.GetElement(ix) }.ok())
-        .find_map(|holder| selected_text_in(&holder))
+        .find_map(|holder| selected_text_in(&holder)))
 }
 
 /// The text selected in `element` itself. `None` when there is none, or the
@@ -374,6 +381,7 @@ mod tests {
 
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, DispatchMessageW, ES_MULTILINE, GetMessageW, MSG,
         PostThreadMessageW, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_QUIT, WS_CHILD,
@@ -382,8 +390,8 @@ mod tests {
     use windows::core::{HSTRING, PCWSTR, w};
 
     use super::{
-        Com, automation, is_own, is_shell, selected_text_around, selected_text_within,
-        with_unix_line_ends,
+        Com, automation, is_own, is_shell, selected_text_around, selected_text_in,
+        selected_text_within, with_unix_line_ends,
     };
 
     const EM_SETSEL: u32 = 0x00B1;
@@ -411,7 +419,13 @@ mod tests {
                 // and the strings and `message` outlive the calls they are
                 // passed to.
                 unsafe {
-                    let window = create(w!("STATIC"), "Window", WS_OVERLAPPEDWINDOW, None);
+                    let window = create(
+                        w!("STATIC"),
+                        "Window",
+                        // UI Automation leaves hidden windows out.
+                        WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                        None,
+                    );
                     let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_MULTILINE as u32);
                     let field = create(w!("EDIT"), text, style, Some(window));
                     // -1 is the end of the text.
@@ -480,20 +494,27 @@ mod tests {
         let app = FieldWindow::open("one two", 4);
         let _com = Com::enter().unwrap();
         let automation = automation().unwrap();
-        let text = selected_text_within(&automation, app.window, deadline());
+        let text = selected_text_within(&automation, app.window, deadline()).unwrap();
         assert_eq!(text.as_deref(), Some("two"));
     }
 
     #[test]
-    fn a_window_with_nothing_selected_gives_no_text() {
+    fn a_field_with_nothing_selected_gives_no_text() {
         // Past the end of the text, so nothing is.
         let app = FieldWindow::open("one two", 7);
         let _com = Com::enter().unwrap();
         let automation = automation().unwrap();
-        assert_eq!(
-            selected_text_within(&automation, app.window, deadline()),
-            None
-        );
+        // SAFETY: the field exists until `app` is dropped.
+        let field = unsafe { automation.ElementFromHandle(app.field) }.unwrap();
+        // Its text can be read, so finding none says that none is selected.
+        // SAFETY: plain calls on interfaces this thread holds.
+        let whole = unsafe {
+            let pattern: IUIAutomationTextPattern =
+                field.GetCurrentPatternAs(UIA_TextPatternId).unwrap();
+            pattern.DocumentRange().unwrap().GetText(-1).unwrap()
+        };
+        assert_eq!(whole.to_string().trim_end(), "one two");
+        assert_eq!(selected_text_in(&field), None);
     }
 
     #[test]
