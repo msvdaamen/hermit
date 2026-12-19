@@ -42,6 +42,25 @@ them from the types of `search` and offers them to the app, which registers them
 offers a `Source`, and `crates/selection` a `Command` for the app to list among Hermit's own.
 `search` depends on no such crate.
 
+`crates/hermit/tests/layering.rs` checks which crates use which, and lists every crate in
+`crates/` with its layer: add a new crate there. When it fails, move what the crate needs to
+where the app can hand it over; do not add an exception.
+
+What a feature needs of the launcher, it gets without the launcher naming it:
+
+- An item's id is its own among the items of its kind, and a command's among all commands,
+  whichever crate they come from. Of two with one id, only the first is listed.
+- An item or command that cannot do its work returns an error worded for the user, which the
+  launcher shows, staying open.
+- An item or command may show a `Page` in the launcher. The page's view emits `PageEvent::Back`
+  or `PageEvent::Close` to have the launcher return to the search or close; it never closes the
+  window itself.
+- To know something of the app the user was in, a feature offers a `fn(&mut App)`, which the app
+  hands to `launcher::init` to call right before the launcher opens.
+- A feature whose items changed calls `hermit_search::rescan` with their kind. A source listed
+  with `Source::scanned` is also read each time the launcher opens; one too slow for that, or
+  that always knows of its changes, is listed with `Source::scanned_on_request`.
+
 What a crate offers other crates' tests (a fake backend, a temporary folder) sits behind its
 `test-support` feature, as `#[cfg(any(test, feature = "test-support"))]`, and the crates that test
 with it turn the feature on under `[dev-dependencies]`. A release build has none of it.

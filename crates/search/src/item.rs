@@ -3,13 +3,13 @@
 use std::any::Any;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{AnyView, App, ElementId, SharedString, Window};
+use gpui_kit::{App, ElementId, SharedString, Window};
 use serde::{Deserialize, Serialize};
 
 use hermit_icons::IconSet;
 
-use crate::Command;
 use crate::command::COMMAND;
+use crate::{Command, Page};
 
 /// What sort of thing an item is. Each kind is a section of the launcher's
 /// list, and a [`Source`](crate::Source) in the [`Catalog`](crate::Catalog).
@@ -81,7 +81,8 @@ impl Eq for ItemKind {}
 pub struct ItemId(SharedString);
 
 impl ItemId {
-    /// `key` identifies the item among those of its kind.
+    /// `key` identifies the item among those of its kind. Of two items a
+    /// source lists under one id, the launcher lists only the first.
     pub fn new(kind: ItemKind, key: &str) -> Self {
         Self(format!("{}:{key}", kind.as_str()).into())
     }
@@ -99,8 +100,12 @@ impl From<&ItemId> for ElementId {
 /// that opens something else from one that did not change.
 pub trait ItemAction: Send + Sync + 'static {
     /// Opens the item from the launcher's `window`. Returns the page to show
-    /// there, if it has one; otherwise the launcher is done.
-    fn perform(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<AnyView>>;
+    /// there, if it has one; otherwise the launcher is done, and closes.
+    ///
+    /// An error says why the item could not be opened, in words for the
+    /// user: the launcher stays open and shows it, and the open does not
+    /// count towards the item's history of use.
+    fn perform(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<Page>>;
 }
 
 /// An [`ItemAction`] that compares with one of any type, for [`SearchItem`]
@@ -244,10 +249,10 @@ impl SearchItem {
 #[cfg(test)]
 mod tests {
     use gpui_kit::assets::IconName;
-    use gpui_kit::{AnyView, App, Window};
+    use gpui_kit::{App, Window};
 
     use super::{ItemAction, ItemId, ItemKind, SearchItem};
-    use crate::Command;
+    use crate::{Command, Page};
 
     const NOTE: ItemKind = ItemKind::new("note", "Note", "Notes", IconName::File);
 
@@ -255,7 +260,7 @@ mod tests {
     struct OpenNote(u32);
 
     impl ItemAction for OpenNote {
-        fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<AnyView>> {
+        fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<Page>> {
             Ok(None)
         }
     }
@@ -264,7 +269,7 @@ mod tests {
     struct DeleteNote(u32);
 
     impl ItemAction for DeleteNote {
-        fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<AnyView>> {
+        fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<Page>> {
             Ok(None)
         }
     }
@@ -287,7 +292,7 @@ mod tests {
         let id = serde_json::to_string(&ItemId::new(NOTE, "groceries")).unwrap();
         assert_eq!(id, r#""note:groceries""#);
 
-        let command = Command::new("open_settings", "Settings", IconName::Settings, |_| ());
+        let command = Command::new("open_settings", "Settings", IconName::Settings, |_| Ok(()));
         let id = serde_json::to_string(SearchItem::from_command(command).id()).unwrap();
         assert_eq!(id, r#""command:open_settings""#);
     }

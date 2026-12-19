@@ -101,7 +101,12 @@ struct Scans(Vec<ScannedSource>);
 struct ScannedSource {
     kind: ItemKind,
     scan: Scan,
+    /// Whether [`refresh`] scans it again, and not only [`rescan`].
+    on_refresh: bool,
     is_running: bool,
+    /// Whether a [`rescan`] was asked for while it was being scanned: that
+    /// scan may have read the items before they changed, so another follows.
+    is_stale: bool,
 }
 
 impl Global for Scans {}
@@ -120,12 +125,14 @@ pub fn init(sources: impl IntoIterator<Item = Source>, cx: &mut App) {
         catalog.kinds.push(source.kind);
         match source.items {
             Items::Fixed(items) => fixed.push((source.kind, items)),
-            Items::Scanned(scan) => {
+            Items::Scanned { scan, on_refresh } => {
                 catalog.unscanned.push(source.kind);
                 scanned.push(ScannedSource {
                     kind: source.kind,
                     scan,
+                    on_refresh,
                     is_running: false,
+                    is_stale: false,
                 });
             }
         }
@@ -133,48 +140,97 @@ pub fn init(sources: impl IntoIterator<Item = Source>, cx: &mut App) {
     for (kind, items) in fixed {
         catalog.set_items(kind, items);
     }
+    let unscanned = catalog.unscanned.clone();
     cx.set_global(catalog);
     cx.set_global(Scans(scanned));
-    refresh(cx);
+    for kind in unscanned {
+        start_scan(kind, cx);
+    }
 }
 
 /// Rescans the sources in the background, so what came or went since the
 /// last scan shows up, such as an app installed or removed. A source that is
-/// still being scanned is left to finish.
+/// still being scanned is left to finish, and one that is
+/// [scanned on request](Source::scanned_on_request) is left as it is.
 pub fn refresh(cx: &mut App) {
-    let idle: Vec<(ItemKind, Scan)> = cx
+    let idle: Vec<ItemKind> = cx
+        .global::<Scans>()
+        .0
+        .iter()
+        .filter(|source| source.on_refresh && !source.is_running)
+        .map(|source| source.kind)
+        .collect();
+    for kind in idle {
+        start_scan(kind, cx);
+    }
+}
+
+/// Rescans the one source that lists `kind`, in the background, leaving the
+/// others alone: for whoever lists those items to call when it knows they
+/// changed. Asked while that source is being scanned, it scans once more
+/// after, since the scan under way may have read the items before the change.
+///
+/// `kind` has to be one a scanned source lists: a fixed source has nothing to
+/// read again.
+pub fn rescan(kind: ItemKind, cx: &mut App) {
+    let source = cx
         .global_mut::<Scans>()
         .0
         .iter_mut()
-        .filter(|source| !source.is_running)
-        .map(|source| {
-            source.is_running = true;
-            (source.kind, source.scan.clone())
-        })
-        .collect();
-
-    for (kind, scan) in idle {
-        let scan = cx
-            .background_executor()
-            .spawn(async move { listed(kind, scan()) });
-        cx.spawn(async move |cx| {
-            let items = scan.await;
-            cx.update(|cx| {
-                // Most rescans find what the last one did. Taking the catalog
-                // mutably notifies its observers, so an open launcher would rank
-                // and draw the same list again.
-                if !cx.global::<Catalog>().is_current(kind, &items) {
-                    cx.global_mut::<Catalog>().set_items(kind, items);
-                }
-                for source in &mut cx.global_mut::<Scans>().0 {
-                    if source.kind == kind {
-                        source.is_running = false;
-                    }
-                }
-            });
-        })
-        .detach();
+        .find(|source| source.kind == kind);
+    debug_assert!(
+        source.is_some(),
+        "no scanned source lists the kind {kind:?}"
+    );
+    let Some(source) = source else {
+        return;
+    };
+    if source.is_running {
+        source.is_stale = true;
+        return;
     }
+    start_scan(kind, cx);
+}
+
+/// Scans the source that lists `kind` in the background, and lists what it
+/// found once it is done.
+fn start_scan(kind: ItemKind, cx: &mut App) {
+    let Some(source) = cx
+        .global_mut::<Scans>()
+        .0
+        .iter_mut()
+        .find(|source| source.kind == kind)
+    else {
+        return;
+    };
+    source.is_running = true;
+    let scan = source.scan.clone();
+
+    let scan = cx
+        .background_executor()
+        .spawn(async move { listed(kind, scan()) });
+    cx.spawn(async move |cx| {
+        let items = scan.await;
+        cx.update(|cx| {
+            // Most rescans find what the last one did. Taking the catalog
+            // mutably notifies its observers, so an open launcher would rank
+            // and draw the same list again.
+            if !cx.global::<Catalog>().is_current(kind, &items) {
+                cx.global_mut::<Catalog>().set_items(kind, items);
+            }
+            let mut is_stale = false;
+            for source in &mut cx.global_mut::<Scans>().0 {
+                if source.kind == kind {
+                    source.is_running = false;
+                    is_stale = std::mem::take(&mut source.is_stale);
+                }
+            }
+            if is_stale {
+                start_scan(kind, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]
@@ -183,10 +239,10 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui_kit::assets::IconName;
-    use gpui_kit::{AnyView, App, TestAppContext, Window};
+    use gpui_kit::{App, TestAppContext, Window};
 
-    use super::{Catalog, init, refresh};
-    use crate::{COMMAND, Command, ItemAction, ItemId, ItemKind, SearchItem, Source};
+    use super::{Catalog, init, refresh, rescan};
+    use crate::{COMMAND, Command, ItemAction, ItemId, ItemKind, Page, SearchItem, Source};
 
     // Kinds `search` knows nothing of, as another crate would declare them.
     const BOOKMARK: ItemKind = ItemKind::new("bookmark", "Bookmark", "Bookmarks", IconName::Star);
@@ -196,7 +252,7 @@ mod tests {
     struct Open;
 
     impl ItemAction for Open {
-        fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<AnyView>> {
+        fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<Page>> {
             Ok(None)
         }
     }
@@ -295,7 +351,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn sources_are_listed_in_the_order_they_were_given(cx: &mut TestAppContext) {
-        let command = Command::new("sync", "Sync", IconName::Settings, |_| ());
+        let command = Command::new("sync", "Sync", IconName::Settings, |_| Ok(()));
         cx.update(|cx| {
             init(
                 [
@@ -393,6 +449,101 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(titles(cx), ["Ideas", "Rust"]);
         assert_eq!(changes.load(Ordering::SeqCst), 0);
+    }
+
+    #[gpui_kit::test]
+    fn an_item_with_the_id_of_another_is_left_out(cx: &mut TestAppContext) {
+        // Opening the second would open the first: the launcher opens an
+        // item by its id.
+        let renamed = || {
+            SearchItem::new(
+                ItemId::new(NOTE, "Ideas"),
+                NOTE,
+                "Plans".into(),
+                None,
+                &[],
+                Open,
+            )
+        };
+        cx.update(|cx| {
+            init(
+                [
+                    Source::scanned(NOTE, move || {
+                        vec![item(NOTE, "Ideas"), renamed(), item(NOTE, "Groceries")]
+                    }),
+                    Source::fixed(BOOKMARK, [item(BOOKMARK, "Rust"), item(BOOKMARK, "Rust")]),
+                ],
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(titles(cx), ["Ideas", "Groceries", "Rust"]);
+    }
+
+    /// A source of `kind` that lists `title`, and counts its scans.
+    fn counted(kind: ItemKind, title: &'static str) -> (Source, Arc<AtomicUsize>) {
+        let scans = Arc::new(AtomicUsize::new(0));
+        let counted = scans.clone();
+        let source = Source::scanned(kind, move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            vec![item(kind, title)]
+        });
+        (source, scans)
+    }
+
+    #[gpui_kit::test]
+    fn a_rescan_reads_one_source_and_leaves_the_others(cx: &mut TestAppContext) {
+        let (notes, note_scans) = counted(NOTE, "Ideas");
+        let (bookmarks, bookmark_scans) = counted(BOOKMARK, "Rust");
+        cx.update(|cx| init([notes, bookmarks], cx));
+        cx.run_until_parked();
+
+        cx.update(|cx| rescan(NOTE, cx));
+        cx.run_until_parked();
+        assert_eq!(note_scans.load(Ordering::SeqCst), 2);
+        assert_eq!(bookmark_scans.load(Ordering::SeqCst), 1);
+    }
+
+    #[gpui_kit::test]
+    fn a_source_scanned_on_request_is_left_alone_by_a_refresh(cx: &mut TestAppContext) {
+        let scans = Arc::new(AtomicUsize::new(0));
+        let scan = {
+            let scans = scans.clone();
+            move || match scans.fetch_add(1, Ordering::SeqCst) {
+                0 => vec![item(NOTE, "Groceries")],
+                _ => vec![item(NOTE, "Groceries"), item(NOTE, "Ideas")],
+            }
+        };
+        cx.update(|cx| init([Source::scanned_on_request(NOTE, scan)], cx));
+        cx.run_until_parked();
+        // Scanned when Hermit starts, like any other.
+        assert_eq!(titles(cx), ["Groceries"]);
+        assert!(!cx.update(|cx| cx.global::<Catalog>().is_loading()));
+
+        cx.update(refresh);
+        cx.run_until_parked();
+        assert_eq!(scans.load(Ordering::SeqCst), 1);
+        assert_eq!(titles(cx), ["Groceries"]);
+
+        cx.update(|cx| rescan(NOTE, cx));
+        cx.run_until_parked();
+        assert_eq!(scans.load(Ordering::SeqCst), 2);
+        assert_eq!(titles(cx), ["Groceries", "Ideas"]);
+    }
+
+    #[gpui_kit::test]
+    fn a_rescan_asked_for_during_a_scan_scans_once_more(cx: &mut TestAppContext) {
+        let (notes, scans) = counted(NOTE, "Ideas");
+        cx.update(|cx| {
+            init([notes], cx);
+            // The first scan is under way, and may have read the notes
+            // before they changed. However often it is asked, one more scan
+            // is enough: it reads them as they are after every change.
+            rescan(NOTE, cx);
+            rescan(NOTE, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(scans.load(Ordering::SeqCst), 2);
     }
 
     #[gpui_kit::test]

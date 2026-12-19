@@ -4,8 +4,8 @@
 use std::time::Instant;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{AnyView, App, Window};
-use hermit_search::{ItemAction, ItemId, ItemKind, SearchItem, Source};
+use gpui_kit::{App, Window};
+use hermit_search::{ItemAction, ItemId, ItemKind, Page, SearchItem, Source};
 use hermit_telemetry::metrics;
 
 use crate::{Application, Launch, discover};
@@ -59,7 +59,7 @@ fn item(application: Application) -> SearchItem {
 struct OpenApplication(Launch);
 
 impl ItemAction for OpenApplication {
-    fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<AnyView>> {
+    fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<Page>> {
         self.0.open().map(|()| None)
     }
 }

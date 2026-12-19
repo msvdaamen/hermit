@@ -123,7 +123,9 @@ fn main() {
             // In the order the launcher lists their sections.
             hermit_search::init([hermit_apps::source(), commands::source()], cx);
             hermit_calculator::init(cx);
-            launcher::init(cx);
+            // What features need done right before the launcher opens and
+            // takes focus from the app the user is in.
+            launcher::init(&[hermit_selection::note_source], cx);
             settings::init(cx);
             onboarding::init(cx);
 
