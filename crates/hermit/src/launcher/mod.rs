@@ -120,7 +120,10 @@ impl Global for LauncherWindow {}
 /// it is kept for a while in either case.
 struct InterruptedSearch {
     query: SharedString,
-    /// Forgets the search after [`INTERRUPTED_SEARCH_LIFETIME`].
+    /// By the wall clock, which goes on while the computer sleeps. Timers may not.
+    kept_at: SystemTime,
+    /// Forgets the search after [`INTERRUPTED_SEARCH_LIFETIME`], so what the
+    /// user typed does not stay in memory until the launcher next opens.
     _expiry: Task<()>,
 }
 
@@ -138,6 +141,7 @@ impl InterruptedSearch {
         });
         cx.global_mut::<LauncherWindow>().interrupted_search = Some(Self {
             query,
+            kept_at: SystemTime::now(),
             _expiry: expiry,
         });
     }
@@ -148,7 +152,13 @@ impl InterruptedSearch {
             .global_mut::<LauncherWindow>()
             .interrupted_search
             .take()?;
-        Some(search.query)
+        // The age is unknown when the clock was set back; the timer, which has
+        // not run out, has the say then.
+        let is_expired = search
+            .kept_at
+            .elapsed()
+            .is_ok_and(|age| age >= INTERRUPTED_SEARCH_LIFETIME);
+        (!is_expired).then_some(search.query)
     }
 }
 
@@ -354,7 +364,10 @@ impl LauncherView {
                 this.was_active = true;
             } else if this.was_active {
                 this.close_reason = Some(CloseReason::FocusLost);
-                InterruptedSearch::keep(this.query.read(cx).value(), cx);
+                // The search that led to an open page is done, not interrupted.
+                if this.page.is_none() {
+                    InterruptedSearch::keep(this.query.read(cx).value(), cx);
+                }
                 window.remove_window();
             }
         });
@@ -828,7 +841,7 @@ mod tests {
     use hermit_search::{COMMAND, Catalog, Command, ItemId, Page, PageEvent, SearchItem, usage};
     use hermit_selection::Reading;
 
-    use super::{INTERRUPTED_SEARCH_LIFETIME, LauncherView, Trigger};
+    use super::{INTERRUPTED_SEARCH_LIFETIME, LauncherView, LauncherWindow, Trigger};
     use crate::commands::OPEN_SETTINGS;
 
     fn app(title: &str) -> Arc<SearchItem> {
@@ -970,11 +983,13 @@ mod tests {
     /// Types `query` into a launcher, then has another window take its focus.
     fn interrupt_search(cx: &mut TestAppContext, query: &str) {
         let handle = open_launcher(cx, &["Files", "Firefox", "Settings"]);
-        act(cx, handle, |window, cx| {
-            window.activate_window();
-            window.input(query, cx);
-        })
-        .unwrap();
+        act(cx, handle, |window, cx| window.input(query, cx)).unwrap();
+        lose_focus(cx, handle);
+    }
+
+    /// Has another window take the launcher's focus, which closes it.
+    fn lose_focus(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+        act(cx, handle, |window, _| window.activate_window()).unwrap();
         VisualTestContext::from_window(handle, cx).deactivate_window();
         assert!(
             act(cx, handle, |_, _| ()).is_err(),
@@ -1025,6 +1040,38 @@ mod tests {
         act(cx, handle, |_, _| ()).unwrap();
         cx.update_window(handle, |_, window, _| {
             assert_eq!(rows(window), ["Files", "Firefox", "Settings"]);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn an_interrupted_search_is_forgotten_while_the_computer_sleeps(cx: &mut TestAppContext) {
+        interrupt_search(cx, "fir");
+        // The timer stands still meanwhile, so only the wall clock tells.
+        cx.update(|cx| {
+            let launcher = cx.global_mut::<LauncherWindow>();
+            let search = launcher.interrupted_search.as_mut().expect("a kept search");
+            search.kept_at -= INTERRUPTED_SEARCH_LIFETIME;
+        });
+
+        let handle = reopen_launcher(cx);
+        act(cx, handle, |_, _| ()).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Files", "Firefox", "Settings"]);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn losing_focus_on_a_page_does_not_keep_the_search_behind_it(cx: &mut TestAppContext) {
+        let handle = open_selected_text(cx, Reading::Text("Hermit".into()));
+        lose_focus(cx, handle);
+
+        let handle = reopen_launcher(cx);
+        act(cx, handle, |_, _| ()).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            let rows = rows(window);
+            assert!(rows.iter().any(|row| row == "Files"), "{rows:?}");
         })
         .unwrap();
     }
