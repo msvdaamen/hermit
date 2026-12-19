@@ -13,10 +13,10 @@ test-support = []
 hermit-search.workspace = true
 hermit-ui.workspace = true
 
+anyhow.workspace = true
 gpui-kit.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-anyhow.workspace = true
 rustix = { workspace = true, features = ["event"] }
 tracing.workspace = true
 wl-clipboard-rs.workspace = true
@@ -27,7 +27,6 @@ objc2-application-services.workspace = true
 objc2-core-foundation.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
-anyhow.workspace = true
 futures.workspace = true
 tracing.workspace = true
 windows.workspace = true

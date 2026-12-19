@@ -1,9 +1,9 @@
 //! Hermit's own commands, listed in the launcher beside what else it finds.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{AnyView, App, Window};
+use gpui_kit::{App, Window};
 
-use crate::{ItemAction, ItemKind};
+use crate::{ItemAction, ItemKind, Page};
 
 /// The kind of a [`Command`]'s item.
 pub const COMMAND: ItemKind = ItemKind::new("command", "Command", "Commands", IconName::Settings);
@@ -25,33 +25,43 @@ pub struct Command {
 /// What running a command does.
 #[derive(Clone, Copy, Debug)]
 enum Effect {
-    Run(fn(&mut App)),
-    OpenPage(fn(&mut Window, &mut App) -> AnyView),
+    Run(fn(&mut App) -> anyhow::Result<()>),
+    OpenPage(fn(&mut Window, &mut App) -> anyhow::Result<Page>),
 }
 
 impl Command {
-    /// A command that does its work and is done with the launcher.
+    /// A command that does its work and is done with the launcher, which
+    /// closes. When `run` fails, the launcher stays open instead and shows
+    /// the error, so word it for the user.
     ///
-    /// `id` identifies the command among the others. Keep it across
-    /// releases: how often the user ran the command is remembered by it.
+    /// `id` identifies the command among the others, whichever crate they
+    /// come from: of two with one id, the launcher lists only the first.
+    /// Keep it across releases: how often the user ran the command is
+    /// remembered by it.
     pub const fn new(
         id: &'static str,
         title: &'static str,
         icon: IconName,
-        run: fn(&mut App),
+        run: fn(&mut App) -> anyhow::Result<()>,
     ) -> Self {
         Self::with_effect(id, title, icon, Effect::Run(run))
     }
 
     /// A command that shows a page in the launcher, under its title, in place
-    /// of the search. `build` makes the page, and gives it keyboard focus.
+    /// of the search. `build` makes the [`Page`], and gives it keyboard
+    /// focus.
+    ///
+    /// When there is no page to show, `build` fails: the launcher stays on
+    /// the search and shows the error, so word it for the user. It cannot
+    /// ask the launcher to go back or to close instead, because the launcher
+    /// hears a page only once it has it.
     ///
     /// For `id`, see [`new`](Self::new).
     pub const fn page(
         id: &'static str,
         title: &'static str,
         icon: IconName,
-        build: fn(&mut Window, &mut App) -> AnyView,
+        build: fn(&mut Window, &mut App) -> anyhow::Result<Page>,
     ) -> Self {
         Self::with_effect(id, title, icon, Effect::OpenPage(build))
     }
@@ -94,14 +104,11 @@ impl Command {
     }
 
     /// Runs the command in the launcher's `window`. Returns the page to show
-    /// there, if it has one.
-    pub fn run(self, window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    /// there, if it has one, or why the command could not do its work.
+    pub fn run(self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<Page>> {
         match self.effect {
-            Effect::Run(run) => {
-                run(cx);
-                None
-            }
-            Effect::OpenPage(build) => Some(build(window, cx)),
+            Effect::Run(run) => run(cx).map(|()| None),
+            Effect::OpenPage(build) => build(window, cx).map(Some),
         }
     }
 }
@@ -116,7 +123,7 @@ impl PartialEq for Command {
 impl Eq for Command {}
 
 impl ItemAction for Command {
-    fn perform(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<AnyView>> {
-        Ok(self.run(window, cx))
+    fn perform(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<Page>> {
+        self.run(window, cx)
     }
 }

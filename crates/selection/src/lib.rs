@@ -77,8 +77,10 @@ pub fn init_for_test(reading: Reading, cx: &mut App) {
     cx.set_global(FakeReading(reading));
 }
 
-/// Notes which app the user is in. Call it right before the launcher opens
-/// and takes focus from that app. Reads nothing from it yet.
+/// Notes which app the user is in. Reads nothing from it yet.
+///
+/// It has to run right before the launcher opens and takes focus from that
+/// app, so the app hands it to the launcher, among what to call then.
 pub fn note_source(cx: &mut App) {
     cx.set_global(Source(platform::Source::current()));
 }

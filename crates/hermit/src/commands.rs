@@ -5,7 +5,8 @@ use gpui_kit::assets::IconName;
 use hermit_search::{COMMAND, Command, SearchItem, Source};
 use hermit_selection::SHOW_SELECTED_TEXT;
 
-/// Every command, in the order the launcher lists them.
+/// Every command, in the order the launcher lists them. Each has an id of
+/// its own, whichever crate it comes from.
 pub const ALL: &[Command] = &[SHOW_SELECTED_TEXT, OPEN_SETTINGS];
 
 /// Hermit's commands, which stay the same while it runs.
@@ -21,6 +22,30 @@ pub const OPEN_SETTINGS: Command = Command::new(
     IconName::Settings,
     // Deferred until the launcher, which runs commands, has closed: its
     // overlay holds exclusive keyboard focus, which the new window needs.
-    |cx| cx.defer(crate::settings::show),
+    |cx| {
+        cx.defer(crate::settings::show);
+        Ok(())
+    },
 )
 .with_keywords(&["Preferences", "Options", "Configuration"]);
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::ALL;
+
+    #[test]
+    fn every_command_has_an_id_of_its_own() {
+        // The launcher opens an item by its id, and lists only the first of
+        // two that share one: the other command would be missing.
+        let mut ids = HashSet::new();
+        for command in ALL {
+            assert!(
+                ids.insert(command.id()),
+                "two commands have the id {:?}",
+                command.id()
+            );
+        }
+    }
+}

@@ -1,8 +1,8 @@
 //! The launcher window: opened and closed by the global hotkey, it searches
 //! the [`Catalog`] as the user types and opens the selected result. Above
 //! the results, the [calculator] answers what it can;
-//! choosing its answer copies it. A command may show a page of its own here,
-//! in place of the search.
+//! choosing its answer copies it. An item may show a page of its own here,
+//! in place of the search, which says when to go back or to close.
 
 mod results;
 
@@ -19,7 +19,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use hermit_calculator::{self as calculator, Answer, AnswerRow, ExchangeRates};
-use hermit_search::{self as search, Catalog, ItemId, Ranker, ResultRow};
+use hermit_search::{self as search, Catalog, ItemId, PageEvent, Ranker, ResultRow};
 use hermit_telemetry::metrics;
 use hermit_ui::components::{CommandInput, ResultSectionHeader};
 use hermit_ui::theme::ActiveTheme;
@@ -77,6 +77,8 @@ enum CloseReason {
     Opened,
     /// The calculator's answer was copied.
     Copied,
+    /// A page did what the user came for.
+    PageDone,
     /// Closed from outside: the hotkey toggled it, or Hermit quit.
     Toggled,
 }
@@ -88,6 +90,7 @@ impl CloseReason {
             Self::FocusLost => "focus_lost",
             Self::Opened => "opened",
             Self::Copied => "copied",
+            Self::PageDone => "page_done",
             Self::Toggled => "toggled",
         }
     }
@@ -99,14 +102,20 @@ struct LauncherWindow {
     handle: Option<AnyWindowHandle>,
     /// Whether a launcher window has opened since Hermit started.
     has_opened: bool,
+    /// Called right before a launcher window opens, in this order.
+    before_show: Vec<fn(&mut App)>,
 }
 
 impl Global for LauncherWindow {}
 
-pub fn init(cx: &mut App) {
+/// Sets the launcher up. Each of `before_show` is called right before the
+/// launcher opens, while the app the user is in still has focus: what a
+/// feature needs to know of that app, it notes then.
+pub fn init(before_show: &[fn(&mut App)], cx: &mut App) {
     cx.set_global(LauncherWindow {
         handle: None,
         has_opened: false,
+        before_show: before_show.to_vec(),
     });
     cx.bind_keys([
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
@@ -136,8 +145,11 @@ pub fn show(trigger: Trigger, cx: &mut App) {
         return;
     }
     let started = Instant::now();
-    // First of all: opening the launcher takes focus from the app the text is in.
-    hermit_selection::note_source(cx);
+    // First of all: opening the launcher takes focus from the app the user is in.
+    let before_show = cx.global::<LauncherWindow>().before_show.clone();
+    for prepare in before_show {
+        prepare(cx);
+    }
     // Picks up apps installed or removed since the last open; the list updates
     // in place when the scan finishes.
     search::refresh(cx);
@@ -245,11 +257,13 @@ fn layer_shell_kind() -> WindowKind {
     })
 }
 
-/// What a command shows in place of the search.
-struct Page {
-    /// The command's.
+/// What an item shows in place of the search.
+struct OpenPage {
+    /// The item's.
     title: SharedString,
     view: AnyView,
+    /// Hears what the page asks for, for as long as it is shown.
+    _events: Subscription,
 }
 
 struct LauncherView {
@@ -257,7 +271,7 @@ struct LauncherView {
     query: Entity<InputState>,
     results: Results,
     /// Over the search, whose query and results it leaves as they were.
-    page: Option<Page>,
+    page: Option<OpenPage>,
     ranker: Ranker,
     scroll: VirtualListScrollHandle,
     /// The result rows' heights, and the rem size they were computed for.
@@ -370,11 +384,22 @@ impl LauncherView {
         window.remove_window();
     }
 
-    /// Returns from a command's page to the search it was opened from.
+    /// Returns from an item's page to the search it was opened from.
     fn close_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.page = None;
         window.focus(&self.query.focus_handle(cx), cx);
         cx.notify();
+    }
+
+    /// Does what the open page asks for.
+    fn on_page_event(&mut self, event: PageEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            PageEvent::Back => self.close_page(window, cx),
+            PageEvent::Close => {
+                self.close_reason = Some(CloseReason::PageDone);
+                window.remove_window();
+            }
+        }
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -464,11 +489,18 @@ impl LauncherView {
             Ok(page) => {
                 metrics::count("hermit.launcher.item_opens", &[("item.kind", kind)]);
                 search::usage::record(item.id(), cx);
-                if let Some(view) = page {
+                if let Some(page) = page {
+                    let this = cx.weak_entity();
+                    let (view, events) = page.into_view(window, cx, move |event, window, cx| {
+                        // Fails when the launcher closed meanwhile.
+                        this.update(cx, |this, cx| this.on_page_event(event, window, cx))
+                            .ok();
+                    });
                     self.error = None;
-                    self.page = Some(Page {
+                    self.page = Some(OpenPage {
                         title: item.title().clone(),
                         view,
+                        _events: events,
                     });
                     cx.notify();
                     return;
@@ -732,17 +764,19 @@ mod tests {
     use std::sync::Arc;
     use std::time::SystemTime;
 
+    use gpui_kit::assets::IconName;
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
     use gpui_kit::{
-        AnyWindowHandle, App, AppContext as _, Bounds, Role, TestAppContext, Window, WindowBounds,
-        WindowOptions, px, size,
+        AnyWindowHandle, App, AppContext as _, Bounds, Context, Empty, Entity, EventEmitter,
+        Global, IntoElement, Render, Role, TestAppContext, Window, WindowBounds, WindowOptions, px,
+        size,
     };
 
     use hermit_calculator::Rates;
-    use hermit_search::{Catalog, ItemId, SearchItem, usage};
+    use hermit_search::{COMMAND, Catalog, Command, ItemId, Page, PageEvent, SearchItem, usage};
     use hermit_selection::Reading;
 
-    use super::LauncherView;
+    use super::{LauncherView, Trigger};
     use crate::commands::OPEN_SETTINGS;
 
     fn app(title: &str) -> Arc<SearchItem> {
@@ -775,18 +809,23 @@ mod tests {
 
     fn open_launcher_with(cx: &mut TestAppContext, catalog: Catalog) -> AnyWindowHandle {
         cx.update(|cx| {
-            gpui_kit::init(cx);
-            hermit_ui::theme::init(cx);
+            set_up(&[], cx);
             cx.set_global(catalog);
-            super::init(cx);
-            crate::preferences::init(Default::default(), None, cx);
-            usage::init(None, cx);
-            hermit_calculator::init_with(None, Some(fetch_rates), cx);
-            hermit_desktop::autostart::init_for_test(false, false, cx);
-            hermit_hotkey::init_for_test(crate::preferences::get(cx).hotkey(), Vec::new(), cx);
-            crate::settings::init(cx);
         });
         reopen_launcher(cx)
+    }
+
+    /// Starts what the launcher uses, with nothing listed in it yet.
+    fn set_up(before_show: &[fn(&mut App)], cx: &mut App) {
+        gpui_kit::init(cx);
+        hermit_ui::theme::init(cx);
+        hermit_search::init_for_test([], cx);
+        super::init(before_show, cx);
+        crate::preferences::init(Default::default(), None, cx);
+        hermit_calculator::init_with(None, Some(fetch_rates), cx);
+        hermit_desktop::autostart::init_for_test(false, false, cx);
+        hermit_hotkey::init_for_test(crate::preferences::get(cx).hotkey(), Vec::new(), cx);
+        crate::settings::init(cx);
     }
 
     /// Stands in for the bank: one euro buys 1.05 dollars.
@@ -928,6 +967,163 @@ mod tests {
             let firefox = ItemId::new(hermit_apps::APPLICATION, "Firefox");
             assert_eq!(usage::get(cx).score(&firefox, SystemTime::now()), 0.);
         });
+    }
+
+    /// A command that cannot do its work, as a feature's might not.
+    const LOCK_SCREEN: Command =
+        Command::new("lock_screen", "Lock Screen", IconName::Settings, |_| {
+            anyhow::bail!("the session did not answer")
+        });
+
+    #[gpui_kit::test]
+    fn enter_reports_a_command_that_failed(cx: &mut TestAppContext) {
+        let catalog = Catalog::with_items(vec![Arc::new(SearchItem::from_command(LOCK_SCREEN))]);
+        let handle = open_launcher_with(cx, catalog);
+        // The launcher stays open, and says why.
+        act(cx, handle, |window, cx| window.press("enter", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(
+                window.find("error").label(),
+                Some("Could not open “Lock Screen”: the session did not answer")
+            );
+        })
+        .unwrap();
+        // Nor does it count as run.
+        cx.update(|cx| {
+            let lock_screen = ItemId::new(COMMAND, LOCK_SCREEN.id());
+            assert_eq!(usage::get(cx).score(&lock_screen, SystemTime::now()), 0.);
+        });
+    }
+
+    /// A command with no page to show, as a feature's might have none.
+    const SHOW_NOTES: Command = Command::page("show_notes", "Notes", IconName::Settings, |_, _| {
+        anyhow::bail!("the notes folder is missing")
+    });
+
+    #[gpui_kit::test]
+    fn enter_reports_a_page_that_could_not_be_shown(cx: &mut TestAppContext) {
+        let catalog = Catalog::with_items(vec![Arc::new(SearchItem::from_command(SHOW_NOTES))]);
+        let handle = open_launcher_with(cx, catalog);
+        // The launcher stays on the search, and says why.
+        act(cx, handle, |window, cx| window.press("enter", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert!(window.try_find("page-title").is_none());
+            assert_eq!(rows(window), ["Notes"]);
+            assert_eq!(
+                window.find("error").label(),
+                Some("Could not open “Notes”: the notes folder is missing")
+            );
+        })
+        .unwrap();
+    }
+
+    /// Counts how often the launcher said it was about to open.
+    #[derive(Default)]
+    struct Told(usize);
+
+    impl Global for Told {}
+
+    #[gpui_kit::test]
+    fn a_feature_is_told_right_before_the_launcher_opens(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            set_up(&[|cx| cx.default_global::<Told>().0 += 1], cx);
+            assert!(cx.try_global::<Told>().is_none());
+
+            super::show(Trigger::Hotkey, cx);
+            assert_eq!(cx.global::<Told>().0, 1);
+            assert_eq!(cx.windows().len(), 1);
+
+            // Already open: nothing takes focus from another app.
+            super::show(Trigger::Hotkey, cx);
+            assert_eq!(cx.global::<Told>().0, 1);
+
+            assert!(super::close(cx));
+            super::show(Trigger::Tray, cx);
+            assert_eq!(cx.global::<Told>().0, 2);
+        });
+    }
+
+    /// A page that shows nothing, as a feature's would show its own.
+    struct History;
+
+    impl EventEmitter<PageEvent> for History {}
+
+    impl Render for History {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Empty
+        }
+    }
+
+    /// The page [`SHOW_HISTORY`] opened last, for a test to speak for.
+    struct OpenHistory(Entity<History>);
+
+    impl Global for OpenHistory {}
+
+    const SHOW_HISTORY: Command = Command::page(
+        "show_history",
+        "Clipboard History",
+        IconName::Settings,
+        |_, cx| {
+            let history = cx.new(|_| History);
+            cx.set_global(OpenHistory(history.clone()));
+            Ok(Page::new(history))
+        },
+    );
+
+    /// Opens the launcher on the page of [`SHOW_HISTORY`].
+    fn open_history(cx: &mut TestAppContext) -> AnyWindowHandle {
+        let catalog = Catalog::with_items(vec![
+            app("Files"),
+            Arc::new(SearchItem::from_command(SHOW_HISTORY)),
+        ]);
+        let handle = open_launcher_with(cx, catalog);
+        act(cx, handle, |window, cx| window.input("history", cx)).unwrap();
+        act(cx, handle, |window, cx| window.press("enter", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(window.find("page-title").label(), Some("Clipboard History"));
+        })
+        .unwrap();
+        handle
+    }
+
+    /// Has the open page ask `event` of the launcher.
+    fn ask(cx: &mut TestAppContext, event: PageEvent) {
+        cx.update(|cx| {
+            let history = cx.global::<OpenHistory>().0.clone();
+            history.update(cx, |_, cx| cx.emit(event));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_page_leads_back_to_the_search_when_it_asks_to(cx: &mut TestAppContext) {
+        let handle = open_history(cx);
+        ask(cx, PageEvent::Back);
+        // The search is as it was, and can be typed in again.
+        act(cx, handle, |_, _| ()).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert!(window.try_find("page-title").is_none());
+            assert_eq!(rows(window), ["Clipboard History"]);
+        })
+        .unwrap();
+        act(cx, handle, |window, cx| window.input("zzz", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(
+                window.find("empty-state").label(),
+                Some("No results for “historyzzz”")
+            );
+        })
+        .unwrap();
+
+        // No longer shown, the page is no longer heard.
+        ask(cx, PageEvent::Close);
+        act(cx, handle, |_, _| ()).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_page_closes_the_launcher_when_it_asks_to(cx: &mut TestAppContext) {
+        let handle = open_history(cx);
+        ask(cx, PageEvent::Close);
+        assert!(act(cx, handle, |_, _| ()).is_err());
     }
 
     #[gpui_kit::test]

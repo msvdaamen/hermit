@@ -6,14 +6,16 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::base::input::{InputAccessibility, InputEditorStyle, Textarea, TextareaState};
 use gpui_kit::*;
 
+use hermit_search::{Page, PageEvent};
 use hermit_ui::theme::ActiveTheme;
 
 use crate::{Reading, read};
 
 /// Reads the selected text and makes the page that shows it, with keyboard
 /// focus.
-pub(crate) fn open(window: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|cx| SelectedTextPage::new(window, cx)).into()
+pub(crate) fn open(window: &mut Window, cx: &mut App) -> anyhow::Result<Page> {
+    // Never fails: the page itself says when there is no text to show.
+    Ok(Page::new(cx.new(|cx| SelectedTextPage::new(window, cx))))
 }
 
 /// How long a read may take before the page says it is waiting. Most are
@@ -110,6 +112,10 @@ impl SelectedTextPage {
         Content::Text(text)
     }
 }
+
+/// The page only shows the text, so it asks nothing of the launcher: the
+/// user leaves it with Escape, which the launcher takes.
+impl EventEmitter<PageEvent> for SelectedTextPage {}
 
 impl Render for SelectedTextPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
