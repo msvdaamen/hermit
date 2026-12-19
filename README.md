@@ -55,7 +55,7 @@ Hermit starts at login the way each platform does it, and reads the setting back
 
 ### Global hotkey
 
-Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it.
+Hermit starts in the background with no window. Press the hotkey to open the launcher, and press it again, hit `Escape`, or click away to close it. If it closes because another window took focus, or because you clicked away, your search is kept for a minute: open the launcher again and type on.
 
 - **Linux:** the shortcut is registered through the XDG desktop portal (`GlobalShortcuts`). Hermit suggests `Super+Space`. Your desktop may ask you to confirm it. To change it, use Change… in setup or Hermit Settings, which opens the desktop's own dialog (portal version 2 and later), or the desktop's shortcut settings (on KDE: System Settings → Shortcuts → Hermit); Hermit shows whatever key the desktop reports. The portal identifies apps by their desktop entry. The packages install one; a build run from anywhere else writes `~/.local/share/applications/dev.hermit.Hermit.desktop` on startup, with Hermit's icon in `~/.local/share/icons/hicolor/scalable/apps/` for the desktop to show on Hermit's windows (and removes both again once a package's entry is installed, so it never hides Hermit from the app menu). A binding lasts only as long as the portal runs, so when the portal restarts Hermit binds the shortcut again.
 - **macOS:** `Option+Space` by default.

@@ -7,7 +7,7 @@
 mod results;
 
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::input::{InputEvent, InputState};
@@ -46,6 +46,11 @@ const CONTEXT: &str = "Launcher";
 const HEADER_HEIGHT: f32 = 2.;
 const ITEM_HEIGHT: f32 = 2.5;
 const ANSWER_HEIGHT: f32 = 4.5;
+
+/// How long a search outlives a launcher that closed because it lost focus.
+/// Long enough to deal with the window that took it, short enough that the
+/// launcher does not open with a search the user has forgotten.
+const INTERRUPTED_SEARCH_LIFETIME: Duration = Duration::from_secs(60);
 
 /// What asked for the launcher. Recorded on its spans and metrics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,9 +109,48 @@ struct LauncherWindow {
     has_opened: bool,
     /// Called right before a launcher window opens, in this order.
     before_show: Vec<fn(&mut App)>,
+    /// What the launcher picks up again when it next opens.
+    interrupted_search: Option<InterruptedSearch>,
 }
 
 impl Global for LauncherWindow {}
+
+/// A search cut short because the launcher lost focus. Nothing tells Hermit
+/// whether the user clicked away or another window took focus uninvited, so
+/// it is kept for a while in either case.
+struct InterruptedSearch {
+    query: SharedString,
+    /// Forgets the search after [`INTERRUPTED_SEARCH_LIFETIME`].
+    _expiry: Task<()>,
+}
+
+impl InterruptedSearch {
+    /// Keeps `query` for the next launcher, unless there is nothing to keep.
+    fn keep(query: SharedString, cx: &mut App) {
+        if query.trim().is_empty() {
+            return;
+        }
+        let expiry = cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(INTERRUPTED_SEARCH_LIFETIME)
+                .await;
+            cx.update(|cx| cx.global_mut::<LauncherWindow>().interrupted_search = None);
+        });
+        cx.global_mut::<LauncherWindow>().interrupted_search = Some(Self {
+            query,
+            _expiry: expiry,
+        });
+    }
+
+    /// The query to pick up again, if any. Only the first launcher to ask gets it.
+    fn take(cx: &mut App) -> Option<SharedString> {
+        let search = cx
+            .global_mut::<LauncherWindow>()
+            .interrupted_search
+            .take()?;
+        Some(search.query)
+    }
+}
 
 /// Sets the launcher up. Each of `before_show` is called right before the
 /// launcher opens, while the app the user is in still has focus: what a
@@ -116,6 +160,7 @@ pub fn init(before_show: &[fn(&mut App)], cx: &mut App) {
         handle: None,
         has_opened: false,
         before_show: before_show.to_vec(),
+        interrupted_search: None,
     });
     cx.bind_keys([
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
@@ -294,15 +339,22 @@ impl LauncherView {
         // clicking elsewhere in the window leaves the search field focused.
         let query = CommandInput::new_state("Search apps and commands…", window, cx);
         window.focus(&query.focus_handle(cx), cx);
+        if let Some(interrupted) = InterruptedSearch::take(cx) {
+            // Leaves the caret at the end, ready to type on.
+            query.update(cx, |query, cx| query.set_value(interrupted, window, cx));
+        }
 
         window.set_client_corner_radii(Corners::all(cx.theme().window_radius));
 
-        // Close when the user clicks or switches away, like other launchers.
-        let activation = cx.observe_window_activation(window, |this, window, _| {
+        // Close when the user clicks or switches away, like other launchers. A
+        // window that opens meanwhile can take focus too: not every compositor
+        // honors the overlay's claim to it (seen on KDE Plasma).
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.was_active = true;
             } else if this.was_active {
                 this.close_reason = Some(CloseReason::FocusLost);
+                InterruptedSearch::keep(this.query.read(cx).value(), cx);
                 window.remove_window();
             }
         });
@@ -762,21 +814,21 @@ impl Render for LauncherView {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::time::SystemTime;
+    use std::time::{Duration, SystemTime};
 
     use gpui_kit::assets::IconName;
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
     use gpui_kit::{
         AnyWindowHandle, App, AppContext as _, Bounds, Context, Empty, Entity, EventEmitter,
-        Global, IntoElement, Render, Role, TestAppContext, Window, WindowBounds, WindowOptions, px,
-        size,
+        Global, IntoElement, Render, Role, TestAppContext, VisualTestContext, Window, WindowBounds,
+        WindowOptions, px, size,
     };
 
     use hermit_calculator::Rates;
     use hermit_search::{COMMAND, Catalog, Command, ItemId, Page, PageEvent, SearchItem, usage};
     use hermit_selection::Reading;
 
-    use super::{LauncherView, Trigger};
+    use super::{INTERRUPTED_SEARCH_LIFETIME, LauncherView, Trigger};
     use crate::commands::OPEN_SETTINGS;
 
     fn app(title: &str) -> Arc<SearchItem> {
@@ -913,6 +965,68 @@ mod tests {
 
         // The second closes it.
         assert!(act(cx, handle, |window, cx| window.press("escape", cx)).is_err());
+    }
+
+    /// Types `query` into a launcher, then has another window take its focus.
+    fn interrupt_search(cx: &mut TestAppContext, query: &str) {
+        let handle = open_launcher(cx, &["Files", "Firefox", "Settings"]);
+        act(cx, handle, |window, cx| {
+            window.activate_window();
+            window.input(query, cx);
+        })
+        .unwrap();
+        VisualTestContext::from_window(handle, cx).deactivate_window();
+        assert!(
+            act(cx, handle, |_, _| ()).is_err(),
+            "the launcher closes when it loses focus"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_search_interrupted_by_losing_focus_is_picked_up_again(cx: &mut TestAppContext) {
+        interrupt_search(cx, "fir");
+        cx.executor()
+            .advance_clock(INTERRUPTED_SEARCH_LIFETIME - Duration::from_secs(1));
+
+        let handle = reopen_launcher(cx);
+        act(cx, handle, |_, _| ()).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Firefox"]);
+        })
+        .unwrap();
+        // Typing goes on where it stopped.
+        act(cx, handle, |window, cx| window.input("zzz", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(
+                window.find("empty-state").label(),
+                Some("No results for “firzzz”")
+            );
+        })
+        .unwrap();
+
+        // Closed on purpose, as the hotkey does, it starts afresh.
+        cx.update_window(handle, |_, window, _| window.remove_window())
+            .unwrap();
+        let handle = reopen_launcher(cx);
+        act(cx, handle, |_, _| ()).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Files", "Firefox", "Settings"]);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn an_interrupted_search_is_forgotten_after_a_while(cx: &mut TestAppContext) {
+        interrupt_search(cx, "fir");
+        cx.executor().advance_clock(INTERRUPTED_SEARCH_LIFETIME);
+        cx.run_until_parked();
+
+        let handle = reopen_launcher(cx);
+        act(cx, handle, |_, _| ()).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Files", "Firefox", "Settings"]);
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]
