@@ -13,8 +13,9 @@ use crate::{Reading, read};
 
 /// Reads the selected text and makes the page that shows it, with keyboard
 /// focus.
-pub(crate) fn open(window: &mut Window, cx: &mut App) -> Page {
-    Page::new(cx.new(|cx| SelectedTextPage::new(window, cx)))
+pub(crate) fn open(window: &mut Window, cx: &mut App) -> anyhow::Result<Page> {
+    // Never fails: the page itself says when there is no text to show.
+    Ok(Page::new(cx.new(|cx| SelectedTextPage::new(window, cx))))
 }
 
 /// How long a read may take before the page says it is waiting. Most are

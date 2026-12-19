@@ -82,7 +82,7 @@ pub struct ItemId(SharedString);
 
 impl ItemId {
     /// `key` identifies the item among those of its kind. Of two items a
-    /// source lists under one id, the launcher lists only the first.
+    /// source lists under one key, the launcher lists only the first.
     pub fn new(kind: ItemKind, key: &str) -> Self {
         Self(format!("{}:{key}", kind.as_str()).into())
     }
@@ -156,10 +156,12 @@ pub struct SearchItem {
 }
 
 impl SearchItem {
-    /// `terms` are other words the item should be found by, such as keywords.
+    /// `key` identifies the item among those of its kind, and makes its
+    /// [`ItemId`] with the kind: see [`ItemId::new`]. `terms` are other
+    /// words the item should be found by, such as keywords.
     pub fn new(
-        id: ItemId,
         kind: ItemKind,
+        key: &str,
         title: SharedString,
         subtitle: Option<SharedString>,
         terms: &[SharedString],
@@ -173,7 +175,7 @@ impl SearchItem {
             .join(" ")
             .into();
         Self {
-            id,
+            id: ItemId::new(kind, key),
             kind,
             title,
             subtitle,
@@ -188,8 +190,8 @@ impl SearchItem {
         let keywords: Vec<SharedString> =
             command.keywords().iter().copied().map(Into::into).collect();
         Self::new(
-            ItemId::new(COMMAND, command.id()),
             COMMAND,
+            command.id(),
             command.title().into(),
             None,
             &keywords,
@@ -275,14 +277,7 @@ mod tests {
     }
 
     fn note(action: impl ItemAction + Eq) -> SearchItem {
-        SearchItem::new(
-            ItemId::new(NOTE, "groceries"),
-            NOTE,
-            "Groceries".into(),
-            None,
-            &[],
-            action,
-        )
+        SearchItem::new(NOTE, "groceries", "Groceries".into(), None, &[], action)
     }
 
     #[test]
@@ -291,6 +286,8 @@ mod tests {
         // what the user opened.
         let id = serde_json::to_string(&ItemId::new(NOTE, "groceries")).unwrap();
         assert_eq!(id, r#""note:groceries""#);
+        // An item's id is of its own kind, so no two kinds share one.
+        assert_eq!(note(OpenNote(1)).id(), &ItemId::new(NOTE, "groceries"));
 
         let command = Command::new("open_settings", "Settings", IconName::Settings, |_| Ok(()));
         let id = serde_json::to_string(SearchItem::from_command(command).id()).unwrap();

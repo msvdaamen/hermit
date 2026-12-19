@@ -170,19 +170,25 @@ pub fn refresh(cx: &mut App) {
 /// changed. Asked while that source is being scanned, it scans once more
 /// after, since the scan under way may have read the items before the change.
 ///
-/// `kind` has to be one a scanned source lists: a fixed source has nothing to
-/// read again.
+/// Does nothing when no scanned source lists `kind`, which is not for the
+/// caller to know: the app says what the launcher lists, and may leave a
+/// source out, or list its items once as a fixed one.
 pub fn rescan(kind: ItemKind, cx: &mut App) {
+    // Not there either when the app never set the catalog up, as in the
+    // tests of a crate that only offers a source.
+    if !cx.has_global::<Scans>() {
+        return;
+    }
     let source = cx
         .global_mut::<Scans>()
         .0
         .iter_mut()
         .find(|source| source.kind == kind);
-    debug_assert!(
-        source.is_some(),
-        "no scanned source lists the kind {kind:?}"
-    );
     let Some(source) = source else {
+        tracing::debug!(
+            "not rescanning the kind {}: no scanned source lists it",
+            kind.as_str()
+        );
         return;
     };
     if source.is_running {
@@ -242,7 +248,7 @@ mod tests {
     use gpui_kit::{App, TestAppContext, Window};
 
     use super::{Catalog, init, refresh, rescan};
-    use crate::{COMMAND, Command, ItemAction, ItemId, ItemKind, Page, SearchItem, Source};
+    use crate::{COMMAND, Command, ItemAction, ItemKind, Page, SearchItem, Source};
 
     // Kinds `search` knows nothing of, as another crate would declare them.
     const BOOKMARK: ItemKind = ItemKind::new("bookmark", "Bookmark", "Bookmarks", IconName::Star);
@@ -258,14 +264,7 @@ mod tests {
     }
 
     fn item(kind: ItemKind, title: &str) -> SearchItem {
-        SearchItem::new(
-            ItemId::new(kind, title),
-            kind,
-            title.to_owned().into(),
-            None,
-            &[],
-            Open,
-        )
+        SearchItem::new(kind, title, title.to_owned().into(), None, &[], Open)
     }
 
     fn items(kind: ItemKind, titles: &[&str]) -> Vec<Arc<SearchItem>> {
@@ -455,16 +454,7 @@ mod tests {
     fn an_item_with_the_id_of_another_is_left_out(cx: &mut TestAppContext) {
         // Opening the second would open the first: the launcher opens an
         // item by its id.
-        let renamed = || {
-            SearchItem::new(
-                ItemId::new(NOTE, "Ideas"),
-                NOTE,
-                "Plans".into(),
-                None,
-                &[],
-                Open,
-            )
-        };
+        let renamed = || SearchItem::new(NOTE, "Ideas", "Plans".into(), None, &[], Open);
         cx.update(|cx| {
             init(
                 [
@@ -529,6 +519,26 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(scans.load(Ordering::SeqCst), 2);
         assert_eq!(titles(cx), ["Groceries", "Ideas"]);
+    }
+
+    #[gpui_kit::test]
+    fn a_rescan_of_a_kind_no_source_scans_does_nothing(cx: &mut TestAppContext) {
+        // Whoever lists the items cannot know: the app may have left its
+        // source out, or not have set the catalog up at all.
+        cx.update(|cx| rescan(NOTE, cx));
+
+        let (bookmarks, bookmark_scans) = counted(BOOKMARK, "Rust");
+        cx.update(|cx| {
+            init([bookmarks, Source::fixed(NOTE, [item(NOTE, "Ideas")])], cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            rescan(NOTE, cx);
+            rescan(COMMAND, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(titles(cx), ["Rust", "Ideas"]);
+        assert_eq!(bookmark_scans.load(Ordering::SeqCst), 1);
     }
 
     #[gpui_kit::test]

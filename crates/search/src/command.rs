@@ -26,7 +26,7 @@ pub struct Command {
 #[derive(Clone, Copy, Debug)]
 enum Effect {
     Run(fn(&mut App) -> anyhow::Result<()>),
-    OpenPage(fn(&mut Window, &mut App) -> Page),
+    OpenPage(fn(&mut Window, &mut App) -> anyhow::Result<Page>),
 }
 
 impl Command {
@@ -49,14 +49,19 @@ impl Command {
 
     /// A command that shows a page in the launcher, under its title, in place
     /// of the search. `build` makes the [`Page`], and gives it keyboard
-    /// focus. A page that cannot do its work says so itself.
+    /// focus.
+    ///
+    /// When there is no page to show, `build` fails: the launcher stays on
+    /// the search and shows the error, so word it for the user. It cannot
+    /// ask the launcher to go back or to close instead, because the launcher
+    /// hears a page only once it has it.
     ///
     /// For `id`, see [`new`](Self::new).
     pub const fn page(
         id: &'static str,
         title: &'static str,
         icon: IconName,
-        build: fn(&mut Window, &mut App) -> Page,
+        build: fn(&mut Window, &mut App) -> anyhow::Result<Page>,
     ) -> Self {
         Self::with_effect(id, title, icon, Effect::OpenPage(build))
     }
@@ -103,7 +108,7 @@ impl Command {
     pub fn run(self, window: &mut Window, cx: &mut App) -> anyhow::Result<Option<Page>> {
         match self.effect {
             Effect::Run(run) => run(cx).map(|()| None),
-            Effect::OpenPage(build) => Ok(Some(build(window, cx))),
+            Effect::OpenPage(build) => build(window, cx).map(Some),
         }
     }
 }

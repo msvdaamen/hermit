@@ -995,6 +995,28 @@ mod tests {
         });
     }
 
+    /// A command with no page to show, as a feature's might have none.
+    const SHOW_NOTES: Command = Command::page("show_notes", "Notes", IconName::Settings, |_, _| {
+        anyhow::bail!("the notes folder is missing")
+    });
+
+    #[gpui_kit::test]
+    fn enter_reports_a_page_that_could_not_be_shown(cx: &mut TestAppContext) {
+        let catalog = Catalog::with_items(vec![Arc::new(SearchItem::from_command(SHOW_NOTES))]);
+        let handle = open_launcher_with(cx, catalog);
+        // The launcher stays on the search, and says why.
+        act(cx, handle, |window, cx| window.press("enter", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert!(window.try_find("page-title").is_none());
+            assert_eq!(rows(window), ["Notes"]);
+            assert_eq!(
+                window.find("error").label(),
+                Some("Could not open “Notes”: the notes folder is missing")
+            );
+        })
+        .unwrap();
+    }
+
     /// Counts how often the launcher said it was about to open.
     #[derive(Default)]
     struct Told(usize);
@@ -1044,7 +1066,7 @@ mod tests {
         |_, cx| {
             let history = cx.new(|_| History);
             cx.set_global(OpenHistory(history.clone()));
-            Page::new(history)
+            Ok(Page::new(history))
         },
     );
 

@@ -5,6 +5,7 @@
 //! A new crate in `crates/` is added to [`LAYERS`].
 
 use std::collections::BTreeMap;
+use std::env;
 use std::path::Path;
 use std::process::Command;
 
@@ -65,17 +66,23 @@ fn may_use(user: (&str, Layer), used: (&str, Layer)) -> bool {
 
 /// A crate of the workspace, as `cargo metadata` describes it.
 struct Member {
-    /// Whether it is one of `crates/`, rather than a tool.
+    /// Whether it is somewhere in `crates/`, rather than a tool.
     is_in_crates: bool,
-    /// The crates of the workspace it depends on, for any build: tests too.
+    /// The other crates of the workspace it depends on, for any build: tests
+    /// too.
     uses: Vec<String>,
 }
 
 /// Every crate of the workspace, by name.
 fn workspace() -> BTreeMap<String, Member> {
-    let output = Command::new(env!("CARGO"))
+    // As Cargo names them to the test when it runs, which may be elsewhere
+    // than where it was built.
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let manifest_dir =
+        env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    let output = Command::new(cargo)
         .args(["metadata", "--format-version", "1", "--no-deps"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(manifest_dir)
         .output()
         .expect("run cargo metadata");
     assert!(
@@ -98,21 +105,23 @@ fn workspace() -> BTreeMap<String, Member> {
         .iter()
         .map(|package| {
             let manifest = Path::new(package["manifest_path"].as_str().expect("a manifest path"));
-            let dir = manifest.parent().and_then(Path::parent);
+            let this = name(package);
             let mut uses: Vec<String> = package["dependencies"]
                 .as_array()
                 .expect("dependencies")
                 .iter()
                 .map(name)
-                .filter(|used| names.contains(used))
+                // A crate may depend on itself, to test with its own
+                // `test-support` feature on.
+                .filter(|used| names.contains(used) && *used != this)
                 .collect();
             uses.sort();
             uses.dedup();
             let member = Member {
-                is_in_crates: dir == Some(crates_dir.as_path()),
+                is_in_crates: manifest.starts_with(&crates_dir),
                 uses,
             };
-            (name(package), member)
+            (this, member)
         })
         .collect()
 }

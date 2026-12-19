@@ -31,6 +31,11 @@ impl Page {
     /// The view asks the launcher to go back or to close by emitting a
     /// [`PageEvent`]. One that never does says so with an empty
     /// `impl EventEmitter<PageEvent>`.
+    ///
+    /// The launcher hears the view only once it has the page: what the view
+    /// emits while it is made, or before
+    /// [`perform`](crate::ItemAction::perform) returns, is lost. When there
+    /// is no page to show, `perform` returns an error instead.
     pub fn new<V>(view: Entity<V>) -> Self
     where
         V: Render + EventEmitter<PageEvent>,
@@ -47,8 +52,8 @@ impl Page {
     }
 
     /// The view to draw, for whoever shows the page. `on_event` is called
-    /// with what the page asks for, in the `window` that shows it, for as
-    /// long as the subscription is kept.
+    /// with what the page asks for from now on, in the `window` that shows
+    /// it, for as long as the subscription is kept.
     pub fn into_view(
         self,
         window: &mut Window,

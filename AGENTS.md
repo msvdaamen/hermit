@@ -54,10 +54,12 @@ What a feature needs of the launcher, it gets without the launcher naming it:
   launcher shows, staying open.
 - An item or command may show a `Page` in the launcher. The page's view emits `PageEvent::Back`
   or `PageEvent::Close` to have the launcher return to the search or close; it never closes the
-  window itself.
+  window itself. The launcher hears the page only once it has it, so when there is no page to
+  show, building it returns an error instead.
 - To know something of the app the user was in, a feature offers a `fn(&mut App)`, which the app
   hands to `launcher::init` to call right before the launcher opens.
-- A feature whose items changed calls `hermit_search::rescan` with their kind. A source listed
+- A feature whose items changed calls `hermit_search::rescan` with their kind, which does
+  nothing when the app left its source out. A source listed
   with `Source::scanned` is also read each time the launcher opens; one too slow for that, or
   that always knows of its changes, is listed with `Source::scanned_on_request`.
 
