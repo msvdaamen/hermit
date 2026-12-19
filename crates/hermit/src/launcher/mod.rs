@@ -50,7 +50,7 @@ const ANSWER_HEIGHT: f32 = 4.5;
 /// How long a search outlives a launcher that closed because it lost focus.
 /// Long enough to open the launcher again and go on, short enough that it does
 /// not open with a search the user has moved on from.
-const INTERRUPTED_SEARCH_LIFETIME: Duration = Duration::from_secs(30);
+const INTERRUPTED_SEARCH_LIFETIME: Duration = Duration::from_secs(15);
 
 /// What asked for the launcher. Recorded on its spans and metrics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
