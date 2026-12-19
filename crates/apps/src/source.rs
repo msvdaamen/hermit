@@ -4,8 +4,8 @@
 use std::time::Instant;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{AnyView, App, Window};
-use hermit_search::{ItemAction, ItemId, ItemKind, SearchItem, Source};
+use gpui_kit::{App, Window};
+use hermit_search::{ItemAction, ItemKind, Page, SearchItem, Source};
 use hermit_telemetry::metrics;
 
 use crate::{Application, Launch, discover};
@@ -38,14 +38,14 @@ fn scan() -> Vec<SearchItem> {
 }
 
 fn item(application: Application) -> SearchItem {
-    let id = ItemId::new(APPLICATION, application.id());
+    let key = application.id().clone();
     let title = application.name().clone();
     let subtitle = application.description().cloned();
     let keywords = application.keywords().to_vec();
     let icon = application.icon().cloned();
     SearchItem::new(
-        id,
         APPLICATION,
+        &key,
         title,
         subtitle,
         &keywords,
@@ -59,7 +59,7 @@ fn item(application: Application) -> SearchItem {
 struct OpenApplication(Launch);
 
 impl ItemAction for OpenApplication {
-    fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<AnyView>> {
+    fn perform(&self, _: &mut Window, _: &mut App) -> anyhow::Result<Option<Page>> {
         self.0.open().map(|()| None)
     }
 }
@@ -69,8 +69,8 @@ impl ItemAction for OpenApplication {
 #[cfg(any(test, feature = "test-support"))]
 pub fn placeholder(title: &str) -> SearchItem {
     SearchItem::new(
-        ItemId::new(APPLICATION, title),
         APPLICATION,
+        title,
         title.to_owned().into(),
         None,
         &[],
