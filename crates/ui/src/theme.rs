@@ -1,6 +1,7 @@
 //! Hermit's look. Hermit paints every surface itself on gpui-kit's unstyled
 //! Base layer, so this is the one place colors and shapes are defined.
 
+use gpui_kit::base::TypographyTokens;
 use gpui_kit::*;
 
 #[non_exhaustive]
@@ -70,6 +71,8 @@ pub struct Theme {
     /// A group of related content lifted off a window, such as setup's
     /// choices: a faint fill inside a hairline border.
     pub card: Hsla,
+    /// The typeface of code and data, such as JSON, whose characters line up.
+    pub mono_font_family: SharedString,
     /// The radius of a button, a field or a keycap: one tier below a row's,
     /// since they are smaller.
     pub control_radius: Rems,
@@ -131,6 +134,7 @@ impl Default for Theme {
             accent_subtle: hsla(257. / 360., 0.82, 0.68, 0.16),
             accent_glow: hsla(257. / 360., 0.9, 0.62, 0.6),
             card: hsla(0., 0., 1., 0.04),
+            mono_font_family: TypographyTokens::default().mono,
             control_radius: rems(0.375),
             card_radius: rems(0.75),
             window_radius: px(16.),

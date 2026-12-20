@@ -10,6 +10,7 @@ hermit-apps.workspace = true
 hermit-base.workspace = true
 hermit-calculator.workspace = true
 hermit-desktop.workspace = true
+hermit-formatter.workspace = true
 hermit-hotkey.workspace = true
 hermit-search.workspace = true
 hermit-selection.workspace = true

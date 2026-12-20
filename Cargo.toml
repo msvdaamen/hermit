@@ -29,6 +29,7 @@ hermit-apps = { path = "crates/apps" }
 hermit-base = { path = "crates/base" }
 hermit-calculator = { path = "crates/calculator" }
 hermit-desktop = { path = "crates/desktop" }
+hermit-formatter = { path = "crates/formatter" }
 hermit-hotkey = { path = "crates/hotkey" }
 hermit-icons = { path = "crates/icons" }
 hermit-search = { path = "crates/search" }

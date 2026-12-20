@@ -2,11 +2,12 @@
 //! app's own, and any its features offer.
 
 use gpui_kit::assets::IconName;
+use hermit_formatter::FORMAT_JSON;
 use hermit_search::{COMMAND, Command, SearchItem, Source};
 
 /// Every command, in the order the launcher lists them. Each has an id of
 /// its own, whichever crate it comes from.
-pub const ALL: &[Command] = &[OPEN_SETTINGS];
+pub const ALL: &[Command] = &[FORMAT_JSON, OPEN_SETTINGS];
 
 /// Hermit's commands, which stay the same while it runs.
 pub fn source() -> Source {
