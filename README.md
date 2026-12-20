@@ -95,14 +95,6 @@ Arithmetic and conversions are worked out by [fend](https://github.com/printfn/f
 
 Beside applications, the launcher lists Hermit's own commands. **Hermit Settings** (found by typing "settings" or "preferences") opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
-**Selected Text** shows the text selected in another app: select some, open Hermit and run the command. `Escape` goes back to the search. Hermit reads the text only when you run the command, and keeps it on your computer. How it gets at the text differs by platform:
-
-- **Linux:** from Wayland's primary selection, the text a middle click pastes. Most apps leave it in place when you deselect it, so the command shows what you selected last.
-- **macOS:** through the accessibility API. The first time, macOS asks you to allow Hermit under System Settings → Privacy & Security → Accessibility. Releases are not signed with a Developer ID, so macOS may ask again after an update. Chrome, its relatives and Electron apps describe a page only once asked to, so Hermit turns that on for the read and off again, which takes a few seconds.
-- **Windows:** through UI Automation. Apps running as administrator cannot be read.
-
-On macOS and Windows an app has to offer its selected text to assistive technology; one that does not looks to Hermit as if nothing were selected.
-
 ### Tray icon
 
 While Hermit runs, its icon sits in the system tray (the notification area, next to apps like Steam). Left-click it to open the launcher; right-click it for **Open Hermit**, **Settings…** and **Quit**. On Linux the tray needs a StatusNotifierItem host: KDE Plasma has one built in, while GNOME needs the AppIndicator extension.
@@ -190,7 +182,7 @@ crates/
     tests/
       layering.rs    # Fails when a crate depends on one it may not use
   search/          # What the launcher searches: the catalog of what each source lists, fuzzy ranking, usage history, and the row that shows an item
-  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows), and the command and page that show it
+  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows). Read by features that work with it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   apps/            # Installed apps, found, opened and listed in the launcher: .desktop (Linux), .app (macOS), Start menu (Windows)
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
@@ -213,9 +205,9 @@ packaging/
 
 Crates depend downwards only, which `crates/hermit/tests/layering.rs` checks: a crate that depends on one it may not use fails the tests, and so does a new crate until that file says which of these it is.
 
-- **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands, its own and the one `selection` offers), gives `hotkey` the saved shortcut and saves the one the user records, tells the launcher what to call right before it opens (`selection` notes which app the user is in), and puts the rows of `search` and `calculator` in the launcher's list.
-- **Features** (`search`, `apps`, `calculator`, `selection`, `hotkey`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` and `selection` do. Opening one may fail with a reason the launcher shows, or show a page that tells the launcher when to go back or close; a feature that knows its items changed asks `search` to rescan them. `search` uses no feature, and knows no source by name.
-- **Services** (`desktop`) are used by the features: on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs.
+- **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands), gives `hotkey` the saved shortcut and saves the one the user records, tells the launcher what to call right before it opens (`selection` notes which app the user is in), and puts the rows of `search` and `calculator` in the launcher's list.
+- **Features** (`search`, `apps`, `calculator`, `hotkey`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` does. Opening one may fail with a reason the launcher shows, or show a page that tells the launcher when to go back or close; a feature that knows its items changed asks `search` to rescan them. `search` uses no feature, and knows no source by name.
+- **Services** (`desktop`, `selection`) are used by the features: on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs, and a feature that works with the text selected in another app reads it from `selection`.
 - **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing
