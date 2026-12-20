@@ -28,6 +28,7 @@ const LAYERS: &[(&str, Layer)] = &[
     ("hermit", Layer::App),
     ("hermit-apps", Layer::Feature),
     ("hermit-calculator", Layer::Feature),
+    ("hermit-formatter", Layer::Feature),
     ("hermit-hotkey", Layer::Feature),
     ("hermit-search", Layer::Feature),
     ("hermit-desktop", Layer::Service),

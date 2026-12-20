@@ -8,7 +8,14 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 icon_assets!(
     ExtraIcons,
-    [AppWindow, Calculator, Keyboard, Power, TextCursorInput]
+    [
+        AppWindow,
+        Braces,
+        Calculator,
+        Keyboard,
+        Power,
+        TextCursorInput
+    ]
 );
 
 pub struct Assets;

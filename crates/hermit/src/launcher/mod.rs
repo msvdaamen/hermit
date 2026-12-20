@@ -12,8 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::base::{
-    Button, Scrollbar, ScrollbarMode, TestSupportExt as _, VirtualListScrollHandle, h_flex, v_flex,
-    v_virtual_list,
+    Button, Scrollbar, TestSupportExt as _, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -21,7 +20,7 @@ use gpui_kit::*;
 use hermit_calculator::{self as calculator, Answer, AnswerRow, ExchangeRates};
 use hermit_search::{self as search, Catalog, ItemId, PageEvent, Ranker, ResultRow};
 use hermit_telemetry::metrics;
-use hermit_ui::components::{CommandInput, ResultSectionHeader};
+use hermit_ui::components::{CommandInput, ResultSectionHeader, styled_scrollbar};
 use hermit_ui::theme::ActiveTheme;
 
 use self::results::{Results, Row, Selection};
@@ -614,10 +613,6 @@ impl LauncherView {
         }
 
         let row_sizes = self.row_sizes(window);
-        let theme = cx.theme();
-        let (thumb, thumb_hover) = (theme.scrollbar_thumb, theme.scrollbar_thumb_hover);
-        let (thumb_width, thumb_inset) = (theme.scrollbar_width, theme.scrollbar_inset);
-        let thumb_radius = thumb_width / 2.;
         div()
             .id("results")
             .role(Role::ListBox)
@@ -637,9 +632,8 @@ impl LauncherView {
                 .px_2()
                 .pb_2(),
             )
-            // Shown whenever the list is longer than the window, so its length
-            // is visible before scrolling. Kept clear of the window's rounded
-            // bottom corner, which would clip the thumb.
+            // Kept clear of the window's rounded bottom corner, which would
+            // clip the thumb.
             .child(
                 div()
                     .absolute()
@@ -647,29 +641,10 @@ impl LauncherView {
                     .bottom_2()
                     .right_0()
                     .left_0()
-                    .child(
-                        Scrollbar::vertical(&self.scroll)
-                            .viewport_from_layout()
-                            .mode(ScrollbarMode::Always)
-                            .styles(|styles| {
-                                styles
-                                    .thumb(|style| {
-                                        style
-                                            .bg(thumb)
-                                            .width(thumb_width)
-                                            .inset(thumb_inset)
-                                            .radius(thumb_radius)
-                                    })
-                                    .thumb_hover(|style| style.bg(thumb_hover))
-                                    .thumb_active(|style| {
-                                        style
-                                            .bg(thumb_hover)
-                                            .width(thumb_width)
-                                            .inset(thumb_inset)
-                                            .radius(thumb_radius)
-                                    })
-                            }),
-                    ),
+                    .child(styled_scrollbar(
+                        Scrollbar::vertical(&self.scroll).viewport_from_layout(),
+                        cx,
+                    )),
             )
             .into_any_element()
     }
