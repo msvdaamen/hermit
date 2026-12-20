@@ -199,7 +199,7 @@ fn serve(
     };
     found.send(()).ok();
     while let Ok(reply) = requests.recv() {
-        // Fails when the page closed before its text arrived.
+        // Fails when whoever asked gave up before the text arrived.
         reply.send(Reading::from_text(reader.selected_text())).ok();
     }
 }

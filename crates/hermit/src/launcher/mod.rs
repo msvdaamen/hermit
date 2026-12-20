@@ -832,14 +832,13 @@ mod tests {
     use gpui_kit::assets::IconName;
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
     use gpui_kit::{
-        AnyWindowHandle, App, AppContext as _, Bounds, Context, Empty, Entity, EventEmitter,
-        Global, IntoElement, Render, Role, TestAppContext, VisualTestContext, Window, WindowBounds,
-        WindowOptions, px, size,
+        AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
+        Global, InteractiveElement as _, IntoElement, Render, Role, TestAppContext,
+        VisualTestContext, Window, WindowBounds, WindowOptions, div, px, size,
     };
 
     use hermit_calculator::Rates;
     use hermit_search::{COMMAND, Catalog, Command, ItemId, Page, PageEvent, SearchItem, usage};
-    use hermit_selection::Reading;
 
     use super::{INTERRUPTED_SEARCH_LIFETIME, LauncherView, LauncherWindow, Trigger};
     use crate::commands::OPEN_SETTINGS;
@@ -1064,7 +1063,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn losing_focus_on_a_page_does_not_keep_the_search_behind_it(cx: &mut TestAppContext) {
-        let handle = open_selected_text(cx, Reading::Text("Hermit".into()));
+        let handle = open_history(cx);
         lose_focus(cx, handle);
 
         let handle = reopen_launcher(cx);
@@ -1204,14 +1203,16 @@ mod tests {
         });
     }
 
-    /// A page that shows nothing, as a feature's would show its own.
-    struct History;
+    /// A page that shows nothing but has the keyboard, as a feature's would.
+    struct History {
+        focus_handle: FocusHandle,
+    }
 
     impl EventEmitter<PageEvent> for History {}
 
     impl Render for History {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            Empty
+            div().track_focus(&self.focus_handle)
         }
     }
 
@@ -1224,8 +1225,10 @@ mod tests {
         "show_history",
         "Clipboard History",
         IconName::Settings,
-        |_, cx| {
-            let history = cx.new(|_| History);
+        |window, cx| {
+            let focus_handle = cx.focus_handle();
+            window.focus(&focus_handle, cx);
+            let history = cx.new(|_| History { focus_handle });
             cx.set_global(OpenHistory(history.clone()));
             Ok(Page::new(history))
         },
@@ -1281,6 +1284,26 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn escape_leads_from_a_page_back_to_the_search(cx: &mut TestAppContext) {
+        let handle = open_history(cx);
+        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+        // The search is as it was, and can be typed in again.
+        cx.update_window(handle, |_, window, _| {
+            assert!(window.try_find("page-title").is_none());
+            assert_eq!(rows(window), ["Clipboard History"]);
+        })
+        .unwrap();
+        act(cx, handle, |window, cx| window.input("zzz", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(
+                window.find("empty-state").label(),
+                Some("No results for “historyzzz”")
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn a_page_closes_the_launcher_when_it_asks_to(cx: &mut TestAppContext) {
         let handle = open_history(cx);
         ask(cx, PageEvent::Close);
@@ -1306,92 +1329,6 @@ mod tests {
         let windows = cx.update(|cx| cx.windows());
         assert_eq!(windows.len(), 1);
         assert_ne!(windows[0], handle);
-    }
-
-    const SELECT_ALL: &str = if cfg!(target_os = "macos") {
-        "cmd-a"
-    } else {
-        "ctrl-a"
-    };
-    const COPY: &str = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-c"
-    };
-
-    fn open_selected_text(cx: &mut TestAppContext, reading: Reading) -> AnyWindowHandle {
-        cx.update(|cx| hermit_selection::init_for_test(reading, cx));
-        let catalog = Catalog::with_items(vec![
-            app("Files"),
-            Arc::new(SearchItem::from_command(
-                hermit_selection::SHOW_SELECTED_TEXT,
-            )),
-        ]);
-        let handle = open_launcher_with(cx, catalog);
-        act(cx, handle, |window, cx| window.input("selected", cx)).unwrap();
-        act(cx, handle, |window, cx| window.press("enter", cx)).unwrap();
-        handle
-    }
-
-    #[gpui_kit::test]
-    fn the_selected_text_command_shows_the_text_and_escape_returns(cx: &mut TestAppContext) {
-        let text = "{\n  \"name\": \"Hermit\"\n}";
-        let handle = open_selected_text(cx, Reading::Text(text.into()));
-        cx.update_window(handle, |_, window, _| {
-            assert_eq!(window.find("page-title").label(), Some("Selected Text"));
-            assert!(window.try_find("no-selected-text").is_none());
-        })
-        .unwrap();
-
-        // The page has the keyboard, and shows the text: all of it can be copied.
-        act(cx, handle, |window, cx| {
-            window.press(SELECT_ALL, cx);
-            window.press(COPY, cx);
-        })
-        .unwrap();
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
-        assert_eq!(copied.as_deref(), Some(text));
-
-        // It cannot be typed over.
-        act(cx, handle, |window, cx| {
-            window.input("x", cx);
-            window.press(SELECT_ALL, cx);
-            window.press(COPY, cx);
-        })
-        .unwrap();
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
-        assert_eq!(copied.as_deref(), Some(text));
-
-        // Escape leads back to the search as it was, which can be typed in again.
-        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
-        cx.update_window(handle, |_, window, _| {
-            assert_eq!(rows(window), ["Selected Text"]);
-        })
-        .unwrap();
-        act(cx, handle, |window, cx| window.input("zzz", cx)).unwrap();
-        cx.update_window(handle, |_, window, _| {
-            assert_eq!(
-                window.find("empty-state").label(),
-                Some("No results for “selectedzzz”")
-            );
-        })
-        .unwrap();
-    }
-
-    #[gpui_kit::test]
-    fn the_selected_text_command_says_when_there_is_none(cx: &mut TestAppContext) {
-        let handle = open_selected_text(cx, Reading::Nothing);
-        cx.update_window(handle, |_, window, _| {
-            let message = window.find("no-selected-text").label().map(str::to_owned);
-            assert!(message.is_some_and(|message| message.starts_with("No selected text found.")),);
-        })
-        .unwrap();
-        // Escape works there too.
-        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
-        cx.update_window(handle, |_, window, _| {
-            assert_eq!(rows(window), ["Selected Text"]);
-        })
-        .unwrap();
     }
 
     #[gpui_kit::test]

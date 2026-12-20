@@ -1,13 +1,12 @@
 //! Hermit's own commands, listed in the launcher beside applications: the
-//! app's own, and those its features offer.
+//! app's own, and any its features offer.
 
 use gpui_kit::assets::IconName;
 use hermit_search::{COMMAND, Command, SearchItem, Source};
-use hermit_selection::SHOW_SELECTED_TEXT;
 
 /// Every command, in the order the launcher lists them. Each has an id of
 /// its own, whichever crate it comes from.
-pub const ALL: &[Command] = &[SHOW_SELECTED_TEXT, OPEN_SETTINGS];
+pub const ALL: &[Command] = &[OPEN_SETTINGS];
 
 /// Hermit's commands, which stay the same while it runs.
 pub fn source() -> Source {

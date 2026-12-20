@@ -38,9 +38,9 @@ each kind of item, and the saved shortcut to `hotkey`, which never reads the pre
 says which crates may use which.
 
 The one feature another may depend on is `search`: a crate with items for the launcher builds
-them from the types of `search` and offers them to the app, which registers them. `crates/apps`
-offers a `Source`, and `crates/selection` a `Command` for the app to list among Hermit's own.
-`search` depends on no such crate.
+them from the types of `search` and offers them to the app, which registers them: a `Source`, as
+`crates/apps` does, or a `Command` for the app to list among Hermit's own. `search` depends on no
+such crate.
 
 `crates/hermit/tests/layering.rs` checks which crates use which, and lists every crate in
 `crates/` with its layer: add a new crate there. When it fails, move what the crate needs to
@@ -58,6 +58,9 @@ What a feature needs of the launcher, it gets without the launcher naming it:
   show, building it returns an error instead.
 - To know something of the app the user was in, a feature offers a `fn(&mut App)`, which the app
   hands to `launcher::init` to call right before the launcher opens.
+- To work with the text selected in that app, a feature depends on `hermit-selection`, a service,
+  and calls `hermit_selection::read` from a `Page`, so the launcher keeps focus until the text is
+  there. The app already notes which app to read from.
 - A feature whose items changed calls `hermit_search::rescan` with their kind, which does
   nothing when the app left its source out. A source listed
   with `Source::scanned` is also read each time the launcher opens; one too slow for that, or
