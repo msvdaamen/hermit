@@ -1233,6 +1233,27 @@ mod tests {
         });
     }
 
+    /// A page stops its work when it is dropped, such as an AI at work on the
+    /// user's text, so nothing may hold on to one that is left.
+    #[gpui_kit::test]
+    fn a_page_is_dropped_when_the_user_leaves_it(cx: &mut TestAppContext) {
+        let open = |cx: &mut TestAppContext| {
+            let handle = open_history(cx);
+            let page = cx.update(|cx| cx.remove_global::<OpenHistory>().0.downgrade());
+            assert!(page.upgrade().is_some());
+            (handle, page)
+        };
+
+        let (handle, page) = open(cx);
+        lose_focus(cx, handle);
+        assert!(page.upgrade().is_none(), "the launcher lost focus");
+
+        let (handle, page) = open(cx);
+        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+        act(cx, handle, |_, _| ()).unwrap();
+        assert!(page.upgrade().is_none(), "the user went back");
+    }
+
     #[gpui_kit::test]
     fn a_page_leads_back_to_the_search_when_it_asks_to(cx: &mut TestAppContext) {
         let handle = open_history(cx);

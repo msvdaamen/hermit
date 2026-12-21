@@ -64,7 +64,9 @@ impl Provider {
         Model::new(id, name)
     }
 
-    /// Has the model with the id `model` answer `request`.
+    /// Has the model with the id `model` answer `request`, as a stream of
+    /// events: the user may leave before it is done, and hanging up on a stream
+    /// tells the provider to stop.
     pub(crate) fn ask(self, model: &str, request: &Request, key: &Key) -> Call {
         match self {
             Self::Claude => claude::ask(model, request, key),
@@ -113,11 +115,13 @@ impl Provider {
             200..300 => Ok(&reply.body),
             401 => Err(Error::KeyRejected(self)),
             500.. => Err(Error::Busy(self)),
-            _ => Err(Error::Failed(
-                self,
-                reply.body["error"]["message"].as_str().and_then(message),
-            )),
+            _ => Err(self.failed(&reply.body["error"])),
         }
+    }
+
+    /// What the provider says went wrong in `error`.
+    fn failed(self, error: &Value) -> Error {
+        Error::Failed(self, error["message"].as_str().and_then(message))
     }
 }
 
@@ -195,7 +199,8 @@ mod tests {
                 (302, Value::Null, Error::Failed(provider, None)),
                 (500, limit.clone(), Error::Busy(provider)),
                 (529, Value::Null, Error::Busy(provider)),
-                (200, Value::Null, Error::Failed(provider, None)),
+                // Cut off before the end.
+                (200, json!([]), Error::NotReached(provider)),
             ] {
                 let reply = Reply { status, body };
                 assert_eq!(provider.answer(&reply), Err(error.clone()));

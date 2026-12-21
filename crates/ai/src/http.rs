@@ -1,5 +1,6 @@
 //! Calls the API of a provider.
 
+use std::io::{self, BufRead as _, BufReader};
 use std::thread;
 use std::time::Duration;
 
@@ -28,14 +29,16 @@ pub(crate) struct Call {
 #[derive(Debug)]
 pub(crate) struct Reply {
     pub status: u16,
-    /// `Null` when it is not JSON.
+    /// An array of the events when it was a stream of them, and `Null` when it
+    /// is not JSON.
     pub body: Value,
 }
 
 /// Makes `call` to `provider`, unless `timeout` is over first.
 ///
-/// On a thread of its own, since it blocks. Dropping the future does not take
-/// back what was sent: the provider still works on it.
+/// On a thread of its own, since it blocks. Dropping the future hangs up on the
+/// provider, as soon as it says something more. One that streams its answer
+/// does so all the time, so ask for that when it may take long.
 pub(crate) async fn send(
     provider: Provider,
     call: Call,
@@ -45,8 +48,9 @@ pub(crate) async fn send(
     let thread = thread::Builder::new()
         .name("hermit-ai".into())
         .spawn(move || {
-            // Nobody listens any more when the user went back.
-            sender.send(send_blocking(call, timeout)).ok();
+            let result = send_blocking(call, timeout, || sender.is_canceled());
+            // Nobody listens any more when the future was dropped.
+            sender.send(result).ok();
         });
     if let Err(error) = thread {
         tracing::error!("could not start a thread to ask {}: {error}", provider.id());
@@ -66,7 +70,13 @@ pub(crate) async fn send(
     }
 }
 
-fn send_blocking(call: Call, timeout: Duration) -> Result<Reply, ureq::Error> {
+/// Makes `call`. Stops with an error, and closes the connection, once
+/// `is_canceled`.
+fn send_blocking(
+    call: Call,
+    timeout: Duration,
+    is_canceled: impl Fn() -> bool,
+) -> Result<Reply, ureq::Error> {
     let agent = ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
@@ -86,7 +96,7 @@ fn send_blocking(call: Call, timeout: Duration) -> Result<Reply, ureq::Error> {
             Ok((name, value))
         })
         .collect::<Result<Vec<_>, ureq::Error>>()?;
-    let mut response = match call.body {
+    let response = match call.body {
         Some(body) => {
             let mut request = agent.post(&call.url);
             for (name, value) in headers {
@@ -104,19 +114,43 @@ fn send_blocking(call: Call, timeout: Duration) -> Result<Reply, ureq::Error> {
             request.call()?
         }
     };
-    Ok(Reply {
-        status: response.status().as_u16(),
-        body: serde_json::from_str(&response.body_mut().read_to_string()?).unwrap_or_default(),
-    })
+    let status = response.status().as_u16();
+    let is_stream = response.body().mime_type() == Some("text/event-stream");
+    let mut reader = BufReader::new(response.into_body().into_reader());
+    let mut text = String::new();
+    let mut events = Vec::new();
+    loop {
+        if is_canceled() {
+            return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+        }
+        let start = text.len();
+        if reader.read_line(&mut text)? == 0 {
+            break;
+        }
+        if is_stream {
+            // Both providers put an event on one line, with its name in it.
+            let event = text[start..].strip_prefix("data:");
+            events.extend(event.and_then(|event| serde_json::from_str(event).ok()));
+            text.clear();
+        }
+    }
+    let body = if is_stream {
+        Value::Array(events)
+    } else {
+        serde_json::from_str(&text).unwrap_or_default()
+    };
+    Ok(Reply { status, body })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Write as _};
+    use std::io::{ErrorKind, Read as _, Write as _};
     use std::net::TcpListener;
+    use std::sync::mpsc;
     use std::thread::{self, JoinHandle};
     use std::time::Duration;
 
+    use futures::FutureExt as _;
     use futures::executor::block_on;
     use serde_json::{Value, json};
 
@@ -194,6 +228,57 @@ mod tests {
         let (url, _) = server(redirect, 0);
         let reply = block_on(send(Provider::Claude, call(url, None), TIMEOUT)).unwrap();
         assert_eq!(reply.status, 302);
+    }
+
+    #[test]
+    fn a_stream_is_read_event_by_event() {
+        let (url, _) = server(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\n\
+             connection: close\r\n\r\n\
+             event: a\ndata: {\"type\":\"a\"}\n\n: nothing\n\nevent: b\r\ndata:{\"type\":\"b\"}\r\n\r\n",
+            0,
+        );
+        let reply = block_on(send(Provider::Claude, call(url, None), TIMEOUT)).unwrap();
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.body, json!([{ "type": "a" }, { "type": "b" }]));
+    }
+
+    #[test]
+    fn dropping_the_question_hangs_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let (started, has_started) = mpsc::channel();
+        let provider = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
+            stream.write_all(head.as_bytes()).unwrap();
+            started.send(()).unwrap();
+            // Goes on until nobody is there, or for far too long.
+            for _ in 0..500 {
+                if let Err(error) = stream.write_all(b"data: {}\n\n") {
+                    return Some(error.kind());
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            None
+        });
+
+        let mut question = Box::pin(send(Provider::Claude, call(url, None), TIMEOUT));
+        assert!((&mut question).now_or_never().is_none());
+        has_started.recv().unwrap();
+        drop(question);
+        let ended = provider.join().unwrap();
+        assert!(
+            matches!(
+                ended,
+                Some(
+                    ErrorKind::BrokenPipe
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionAborted
+                )
+            ),
+            "{ended:?}"
+        );
     }
 
     #[test]

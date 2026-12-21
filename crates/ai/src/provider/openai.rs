@@ -32,11 +32,32 @@ pub(super) fn ask(model: &str, request: &Request, key: &Key) -> Call {
             "input": request.text(),
             // Not kept to go on from later, as it is by default.
             "store": false,
+            "stream": true,
         })),
     }
 }
 
-pub(super) fn answer(body: &Value) -> Result<String, Error> {
+/// Reads the answer from the `events` of the stream. The last one has all of
+/// it; without that one it was cut off.
+pub(super) fn answer(events: &Value) -> Result<String, Error> {
+    let last = events
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|event| {
+            matches!(
+                event["type"].as_str(),
+                Some("response.completed" | "response.incomplete" | "response.failed" | "error")
+            )
+        })
+        .ok_or(Error::NotReached(Provider::OpenAi))?;
+    if last["type"] == "error" {
+        return Err(Provider::OpenAi.failed(last));
+    }
+    read_response(&last["response"])
+}
+
+fn read_response(body: &Value) -> Result<String, Error> {
     match body["status"].as_str() {
         // Part of an answer would pass for all of it.
         Some("incomplete") => {
@@ -139,7 +160,7 @@ fn read_id(id: &str) -> Option<((u32, u32), String)> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::{DEFAULT_MODEL, answer, ask, models, read_id};
     use crate::key::Key;
@@ -160,6 +181,15 @@ mod tests {
         assert_eq!(body["store"], false);
     }
 
+    /// The events of a stream that ends with `response`.
+    fn stream(status: &str, response: Value) -> Value {
+        json!([
+            { "type": "response.created", "response": { "status": "in_progress", "output": [] } },
+            { "type": "response.output_text.delta", "delta": "hel" },
+            { "type": format!("response.{status}"), "response": response },
+        ])
+    }
+
     #[test]
     fn the_answer_is_the_message_without_the_reasoning() {
         let body = json!({
@@ -173,7 +203,7 @@ mod tests {
                 },
             ],
         });
-        assert_eq!(answer(&body), Ok("hello".into()));
+        assert_eq!(answer(&stream("completed", body)), Ok("hello".into()));
     }
 
     #[test]
@@ -201,8 +231,20 @@ mod tests {
             (refusal, Error::Declined(Provider::OpenAi)),
             (json!({ "status": "failed" }), Error::Busy(Provider::OpenAi)),
         ] {
-            assert_eq!(answer(&body), Err(error));
+            let status = body["status"].as_str().unwrap().to_owned();
+            assert_eq!(answer(&stream(&status, body)), Err(error));
         }
+
+        let started = json!([
+            { "type": "response.created", "response": { "status": "in_progress" } },
+            { "type": "response.output_text.delta", "delta": "hel" },
+        ]);
+        assert_eq!(answer(&started), Err(Error::NotReached(Provider::OpenAi)));
+        let error = json!([{ "type": "error", "code": null, "message": "No." }]);
+        assert_eq!(
+            answer(&error),
+            Err(Error::Failed(Provider::OpenAi, Some("No.".into())))
+        );
     }
 
     #[test]
