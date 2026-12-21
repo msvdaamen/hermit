@@ -14,18 +14,23 @@ use futures::AsyncWriteExt as _;
 use futures::future::{Either, join, select};
 use hermit_base::private_path;
 
-use crate::provider::Output;
+use crate::provider::{Model, Models, Output};
 use crate::{Error, Provider, Request};
 
 /// How long a tool may take. A sentence takes seconds; some pages of text take
 /// a minute or more.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Has the `program` of `provider` answer `request`, unless `timeout` is over
+/// How long a tool may take to list its models, which it knows by itself.
+pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Has the `program` of `provider` answer `request`, with the model with the id
+/// `model` if there is one, unless `timeout` is over
 /// first. Dropping the future stops the program.
 pub(crate) async fn ask(
     provider: Provider,
     program: &Path,
+    model: Option<&str>,
     request: &Request,
     timeout: impl Future<Output = ()>,
 ) -> Result<String, Error> {
@@ -49,7 +54,7 @@ pub(crate) async fn ask(
 
     let mut command = Command::new(program);
     command
-        .args(provider.arguments(&instructions))
+        .args(provider.arguments(&instructions, model))
         .current_dir(folder.path());
     if let Some(path) = path_with_folder_of(program) {
         command.env("PATH", path);
@@ -60,6 +65,39 @@ pub(crate) async fn ask(
         Err(error) => Err(not_started(
             anyhow::Error::new(error).context(private_path(program).to_string()),
         )),
+    }
+}
+
+/// The models of `provider` to choose from, as its `program` lists them. Only
+/// those known without it when it does not, or when `timeout` is over first.
+pub(crate) async fn models(
+    provider: Provider,
+    program: Option<&Path>,
+    timeout: impl Future<Output = ()>,
+) -> Vec<Model> {
+    let (arguments, read) = match provider.models() {
+        Models::Fixed(models) => return models,
+        Models::Listed { arguments, read } => (arguments, read),
+    };
+    let Some(program) = program else {
+        return Vec::new();
+    };
+    let mut command = Command::new(program);
+    // Not where Hermit happened to be started, whose settings the tool may read.
+    command.args(arguments).current_dir(env::temp_dir());
+    if let Some(path) = path_with_folder_of(program) {
+        command.env("PATH", path);
+    }
+    match run(command, "", timeout).await {
+        Ok(Some(output)) => read(&output),
+        Ok(None) => {
+            tracing::warn!("{} took too long to list its models", provider.tool());
+            Vec::new()
+        }
+        Err(error) => {
+            tracing::warn!("could not start {}: {error}", provider.tool());
+            Vec::new()
+        }
     }
 }
 
@@ -128,15 +166,15 @@ mod tests {
 
     use futures::executor::block_on;
 
-    use super::ask;
-    use crate::{Error, Provider, Request};
+    use super::{ask, models};
+    use crate::{Error, Provider, Request, Settings, program};
 
     #[test]
     fn a_program_that_is_not_there_is_not_started() {
         let request = Request::new("Correct it.", "helo");
         let program = Path::new("hermit-test-missing/claude");
         assert_eq!(
-            block_on(ask(Provider::Claude, program, &request, pending())),
+            block_on(ask(Provider::Claude, program, None, &request, pending())),
             Err(Error::NotStarted(Provider::Claude))
         );
     }
@@ -147,15 +185,16 @@ mod tests {
     #[test]
     #[ignore = "asks the installed tools, which takes from the user's plan"]
     fn the_installed_tools_answer() {
-        for provider in Provider::ALL {
-            let Some((provider, program)) = crate::program::find_first(&[*provider]) else {
-                panic!("{} is not installed", provider.tool());
-            };
+        for &provider in Provider::ALL {
+            let program = program::locate(provider, &Settings::default())
+                .unwrap_or_else(|| panic!("{} is not installed", provider.tool()));
+            let models = block_on(models(provider, Some(&program), pending()));
+            assert!(!models.is_empty(), "{provider:?} lists no models");
             let request = Request::new(
                 "Repeat the user's text, in capitals.\nReply with nothing else.",
                 "Hermit “ß”\n\n  $HOME `ls`",
             );
-            let answer = block_on(ask(provider, &program, &request, pending())).unwrap();
+            let answer = block_on(ask(provider, &program, None, &request, pending())).unwrap();
             assert!(answer.starts_with("HERMIT"), "{provider:?}: {answer}");
             assert!(answer.ends_with("$HOME `LS`"), "{provider:?}: {answer}");
         }

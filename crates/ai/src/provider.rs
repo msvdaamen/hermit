@@ -6,11 +6,14 @@ mod codex;
 use std::ffi::OsString;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Error;
 
 /// Who runs the AI: the user has a plan with them, and their command line tool
 /// installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Provider {
     /// Anthropic's, through Claude Code.
     Claude,
@@ -38,8 +41,17 @@ impl Provider {
         }
     }
 
-    /// Names it in logs and telemetry.
-    pub(crate) fn id(self) -> &'static str {
+    /// The name of the model asked when the user chose none, or `None` when
+    /// the tool decides.
+    pub fn default_model(self) -> Option<&'static str> {
+        match self {
+            Self::Claude => Some(claude::DEFAULT_MODEL_NAME),
+            Self::OpenAi => None,
+        }
+    }
+
+    /// Names it in logs, telemetry and settings.
+    pub fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::OpenAi => "openai",
@@ -63,11 +75,23 @@ impl Provider {
     }
 
     /// What to run the tool with so that it follows the instructions in the
-    /// file `instructions` on the text it reads from its standard input.
-    pub(crate) fn arguments(self, instructions: &Path) -> Vec<OsString> {
+    /// file `instructions` on the text it reads from its standard input, with
+    /// the model with the id `model`, or the default.
+    pub(crate) fn arguments(self, instructions: &Path, model: Option<&str>) -> Vec<OsString> {
         match self {
-            Self::Claude => claude::arguments(instructions),
-            Self::OpenAi => codex::arguments(instructions),
+            Self::Claude => claude::arguments(instructions, model),
+            Self::OpenAi => codex::arguments(instructions, model),
+        }
+    }
+
+    /// Where the models to choose from come from.
+    pub(crate) fn models(self) -> Models {
+        match self {
+            Self::Claude => Models::Fixed(claude::models()),
+            Self::OpenAi => Models::Listed {
+                arguments: codex::LIST_MODELS,
+                read: codex::models,
+            },
         }
     }
 
@@ -82,6 +106,43 @@ impl Provider {
         }
         Ok(answer)
     }
+}
+
+/// A model the user can choose, besides the default one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Model {
+    id: String,
+    name: String,
+}
+
+impl Model {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
+    /// What the tool knows it by.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// What people know it by.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// The models to choose from.
+pub(crate) enum Models {
+    /// The same ones for every version of the tool.
+    Fixed(Vec<Model>),
+    /// Those `read` finds in what the tool prints when run with `arguments`.
+    Listed {
+        arguments: &'static [&'static str],
+        read: fn(&Output) -> Vec<Model>,
+    },
 }
 
 /// What a tool printed, and whether it says it succeeded.

@@ -71,6 +71,11 @@ pub struct Theme {
     /// A group of related content lifted off a window, such as setup's
     /// choices: a faint fill inside a hairline border.
     pub card: Hsla,
+    /// A list that opens over a window, such as a select's. Opaque, because the
+    /// window's text would show through.
+    pub popover: Hsla,
+    /// The shade a popover casts on what is below it.
+    pub popover_shade: Hsla,
     /// The typeface of code and data, such as JSON, whose characters line up.
     pub mono_font_family: SharedString,
     /// The radius of a button, a field or a keycap: one tier below a row's,
@@ -134,6 +139,8 @@ impl Default for Theme {
             accent_subtle: hsla(257. / 360., 0.82, 0.68, 0.16),
             accent_glow: hsla(257. / 360., 0.9, 0.62, 0.6),
             card: hsla(0., 0., 1., 0.04),
+            popover: hsla(0., 0., 0.13, 1.),
+            popover_shade: hsla(0., 0., 0., 0.5),
             mono_font_family: TypographyTokens::default().mono,
             control_radius: rems(0.375),
             card_radius: rems(0.75),
@@ -171,6 +178,12 @@ impl Theme {
                 .blur_radius(px(96.))
                 .spread_radius(px(20.)),
         ]
+    }
+
+    /// The shadow of a surface that opens over a window. In pixels, like other
+    /// shadows.
+    pub fn popover_shadow(&self) -> Vec<BoxShadow> {
+        vec![BoxShadow::new(px(0.), px(8.), self.popover_shade).blur_radius(px(24.))]
     }
 
     /// The keyboard focus ring of a row-like element, such as a sidebar item,

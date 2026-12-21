@@ -2,9 +2,10 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::h_flex;
-use gpui_kit::base::input::{Input, InputAccessibility, InputEditorStyle, InputState};
+use gpui_kit::base::input::{Input, InputAccessibility, InputState};
 use gpui_kit::*;
 
+use super::text_field::editor_style;
 use crate::theme::ActiveTheme;
 
 /// The search field at the top of the launcher.
@@ -26,22 +27,12 @@ impl CommandInput {
 
     /// The state of a search field, in Hermit's colors and named for
     /// assistive technology.
-    ///
-    /// The colors are set here, once, and not while rendering: Hermit has one
-    /// theme. If themes become switchable, set them again when the theme changes.
     pub fn new_state(
         placeholder: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<InputState> {
-        let theme = cx.theme();
-        let style = InputEditorStyle {
-            foreground: theme.foreground,
-            muted_foreground: theme.muted_foreground,
-            selection: theme.selection,
-            caret: theme.foreground,
-            ..InputEditorStyle::default()
-        };
+        let style = editor_style(cx);
         cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder(placeholder);
             state.set_editor_style(style);

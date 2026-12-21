@@ -28,6 +28,8 @@ pub struct Preferences {
         skip_serializing_if = "Option::is_none"
     )]
     hotkey: Option<Shortcut>,
+    #[serde(deserialize_with = "ai_or_default", skip_serializing_if = "is_default")]
+    ai: hermit_ai::Settings,
     /// Whether the user has been through setup, which opens on the first
     /// start until they have.
     onboarded: bool,
@@ -38,6 +40,7 @@ impl Default for Preferences {
         Self {
             telemetry: true,
             hotkey: None,
+            ai: hermit_ai::Settings::default(),
             onboarded: false,
         }
     }
@@ -60,6 +63,15 @@ impl Preferences {
 
     pub fn set_hotkey(&mut self, hotkey: Shortcut) {
         self.hotkey = (hotkey != Shortcut::default_hotkey()).then_some(hotkey);
+    }
+
+    /// What the user chose about AI.
+    pub fn ai(&self) -> &hermit_ai::Settings {
+        &self.ai
+    }
+
+    pub fn ai_mut(&mut self) -> &mut hermit_ai::Settings {
+        &mut self.ai
     }
 
     /// Whether the user has been through setup.
@@ -102,6 +114,24 @@ fn hotkey_or_default<'de, D: Deserializer<'de>>(
             Ok(None)
         }
     }
+}
+
+/// Reads what the user chose about AI, falling back to the defaults for what
+/// Hermit cannot use (say, a provider only a newer Hermit knows), rather than
+/// losing every other preference.
+fn ai_or_default<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<hermit_ai::Settings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_else(|_| {
+        // Without the error, which may repeat the user's instructions.
+        tracing::warn!("using the default AI settings: the saved ones cannot be read");
+        hermit_ai::Settings::default()
+    }))
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// The preferences as a GPUI global, with the file they are saved to.
@@ -182,6 +212,14 @@ pub fn save_hotkey_changes(cx: &mut App) {
     .detach();
 }
 
+/// Has [`hermit_ai`] ask with what the user chose, now and after each change,
+/// for as long as Hermit runs.
+pub fn apply_ai_settings(cx: &mut App) {
+    let apply = |cx: &mut App| hermit_ai::set_settings(get(cx).ai().clone(), cx);
+    apply(cx);
+    observe(cx, apply).detach();
+}
+
 /// The file's contents for `preferences`.
 fn contents(preferences: &Preferences) -> Vec<u8> {
     let mut contents =
@@ -192,7 +230,9 @@ fn contents(preferences: &Preferences) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Preferences, contents, load};
+    use super::{Preferences, apply_ai_settings, contents, init, load, update};
+    use gpui_kit::TestAppContext;
+    use hermit_ai::{Provider, Request};
     use hermit_base::storage::{TestDir, write_atomically};
     use hermit_hotkey::Shortcut;
 
@@ -292,5 +332,66 @@ mod tests {
         preferences.set_hotkey("ctrl-k".parse().unwrap());
         preferences.set_hotkey(Shortcut::default_hotkey());
         assert_eq!(preferences, Preferences::default());
+    }
+    #[test]
+    fn what_the_user_chose_about_ai_loads_back() {
+        let dir = TestDir::new("settings-ai");
+        let file = dir.file("settings.json");
+        let mut preferences = Preferences::default();
+        assert!(
+            !String::from_utf8(contents(&preferences))
+                .unwrap()
+                .contains("ai")
+        );
+        preferences.ai_mut().set_provider(Provider::OpenAi);
+        preferences
+            .ai_mut()
+            .set_instructions("Use British spelling.");
+        write_atomically(&file, &contents(&preferences)).unwrap();
+        assert_eq!(load(&file).unwrap(), preferences);
+    }
+
+    #[test]
+    fn ai_settings_hermit_cannot_use_keep_the_other_preferences() {
+        let dir = TestDir::new("settings-bad-ai");
+        let file = dir.file("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for ai in [
+            "null",
+            "5",
+            r#"{"provider": "nobody"}"#,
+            r#"{"claude": []}"#,
+        ] {
+            std::fs::write(&file, format!(r#"{{"telemetry": false, "ai": {ai}}}"#)).unwrap();
+            let preferences = load(&file).unwrap();
+            assert!(!preferences.telemetry(), "{ai}");
+            assert_eq!(*preferences.ai(), hermit_ai::Settings::default(), "{ai}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn ai_follows_the_preferences(cx: &mut TestAppContext) {
+        let ask = |cx: &mut TestAppContext| {
+            cx.update(|cx| hermit_ai::ask(Request::new("Correct it.", "color"), cx).detach());
+            cx.run_until_parked();
+            let asked = cx.update(|cx| hermit_ai::requests_for_test(cx));
+            asked.last().unwrap().instructions().to_owned()
+        };
+        cx.update(|cx| {
+            hermit_ai::init_for_test(Ok("colour".into()), cx);
+            let mut preferences = Preferences::default();
+            preferences
+                .ai_mut()
+                .set_instructions("Use British spelling.");
+            init(preferences, None, cx);
+            apply_ai_settings(cx);
+        });
+        assert!(ask(cx).contains("British"));
+        cx.update(|cx| {
+            update(cx, |preferences| {
+                preferences.ai_mut().set_instructions("Use Dutch quotes.");
+            });
+        });
+        assert!(ask(cx).contains("Dutch"));
     }
 }

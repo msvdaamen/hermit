@@ -3816,6 +3816,7 @@ dependencies = [
  "dotenvy",
  "futures",
  "gpui-kit",
+ "hermit-ai",
  "hermit-apps",
  "hermit-base",
  "hermit-calculator",

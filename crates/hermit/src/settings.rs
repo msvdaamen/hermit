@@ -1,6 +1,8 @@
 //! The settings window, opened by the launcher's "Hermit Settings" command.
 //! An ordinary window, unlike the launcher: it stays open until it is closed.
 
+mod ai;
+
 use gpui_kit::base::{Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -10,6 +12,7 @@ use hermit_hotkey::HotkeyField;
 use hermit_ui::components::{Switch, TitleBar};
 use hermit_ui::theme::ActiveTheme;
 
+use self::ai::AiPane;
 use crate::preferences;
 
 actions!(
@@ -90,7 +93,7 @@ pub fn show(cx: &mut App) {
 
 fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, size(px(640.), px(480.)), cx)),
+        window_bounds: Some(WindowBounds::centered(None, size(px(640.), px(600.)), cx)),
         titlebar: Some(TitlebarOptions {
             title: Some(TITLE.into()),
             ..TitlebarOptions::default()
@@ -109,16 +112,18 @@ fn window_options(cx: &App) -> WindowOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Subject {
     General,
+    Ai,
     Telemetry,
 }
 
 impl Subject {
     /// In sidebar order.
-    const ALL: [Self; 2] = [Self::General, Self::Telemetry];
+    const ALL: [Self; 3] = [Self::General, Self::Ai, Self::Telemetry];
 
     fn title(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::Ai => "AI",
             Self::Telemetry => "Telemetry",
         }
     }
@@ -126,6 +131,7 @@ impl Subject {
     fn id(self) -> &'static str {
         match self {
             Self::General => "general",
+            Self::Ai => "ai",
             Self::Telemetry => "telemetry",
         }
     }
@@ -161,6 +167,9 @@ struct SettingsView {
     subject: Subject,
     hotkey: Entity<HotkeyField>,
     start_at_login: StartAtLogin,
+    /// Made when the user first goes there: it asks the providers' tools which
+    /// models they have.
+    ai: Option<Entity<AiPane>>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -186,6 +195,7 @@ impl SettingsView {
             subject: Subject::General,
             hotkey: cx.new(|cx| HotkeyField::new(window, cx)),
             start_at_login: StartAtLogin::read(cx),
+            ai: None,
             _subscriptions: [preferences, activation],
         }
     }
@@ -205,8 +215,11 @@ impl SettingsView {
         window.remove_window();
     }
 
-    fn select(&mut self, subject: Subject, cx: &mut Context<Self>) {
+    fn select(&mut self, subject: Subject, window: &mut Window, cx: &mut Context<Self>) {
         if self.subject != subject {
+            if subject == Subject::Ai && self.ai.is_none() {
+                self.ai = Some(cx.new(|cx| AiPane::new(window, cx)));
+            }
             self.subject = subject;
             cx.notify();
         }
@@ -259,13 +272,16 @@ impl SettingsView {
                         move |style| style.shadow(focus_ring)
                     })
                     .child(subject.title())
-                    .on_click(cx.listener(move |this, _, _, cx| this.select(subject, cx)))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.select(subject, window, cx)),
+                    )
             }))
     }
 
     fn render_subject(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.subject {
             Subject::General => self.render_general(cx).into_any_element(),
+            Subject::Ai => div().children(self.ai.clone()).into_any_element(),
             Subject::Telemetry => self.render_telemetry(cx).into_any_element(),
         };
         let foreground = cx.theme().foreground;
@@ -339,39 +355,67 @@ impl SettingsView {
     }
 }
 
-/// A setting: its label and description, with `error` below them when the
-/// last change failed, and its control at the trailing edge. `id` names the
-/// setting, and its error `<id>-error`.
+/// A setting: its [text](setting_text), and its control at the trailing edge.
 fn setting_row(
     id: &'static str,
-    label: &'static str,
-    description: &'static str,
+    label: impl Into<SharedString>,
+    description: impl Into<SharedString>,
     error: Option<SharedString>,
     control: impl IntoElement,
     cx: &App,
 ) -> impl IntoElement {
-    let theme = cx.theme();
     h_flex()
         .gap_4()
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .text_sm()
-                .child(div().text_color(theme.foreground).child(label))
-                .child(div().text_color(theme.muted_foreground).child(description))
-                .when_some(error, |text, error| {
-                    text.child(
-                        div()
-                            .id(SharedString::from(format!("{id}-error")))
-                            .text_color(theme.danger_foreground)
-                            .child(error)
-                            .test_support(),
-                    )
-                }),
-        )
+        .child(setting_text(id, label, description, error, cx).flex_1())
         .child(control)
+}
+
+/// A setting whose control needs the whole width, below its
+/// [text](setting_text).
+fn setting_column(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    error: Option<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> impl IntoElement {
+    v_flex()
+        .gap_2()
+        .child(setting_text(id, label, description, error, cx))
+        .child(control)
+}
+
+/// What a setting is: its label and description, with `error` below them when
+/// something is wrong with it. `id` names the setting, and its error
+/// `<id>-error`.
+fn setting_text(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    error: Option<SharedString>,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    v_flex()
+        .min_w_0()
+        .gap_0p5()
+        .text_sm()
+        .child(div().text_color(theme.foreground).child(label.into()))
+        .child(
+            div()
+                .text_color(theme.muted_foreground)
+                .child(description.into()),
+        )
+        .when_some(error, |text, error| {
+            text.child(
+                div()
+                    .id(SharedString::from(format!("{id}-error")))
+                    .text_color(theme.danger_foreground)
+                    .child(error)
+                    .test_support(),
+            )
+        })
 }
 
 impl Render for SettingsView {

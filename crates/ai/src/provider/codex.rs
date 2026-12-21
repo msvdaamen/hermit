@@ -5,15 +5,18 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::{Output, message, refuses_options};
+use super::{Model, Output, message, refuses_options};
 use crate::{Error, Provider};
 
-/// Names no model, so it asks the one Codex uses by default.
+/// Has Codex print the models it knows, which it does without being signed in.
+pub(super) const LIST_MODELS: &[&str] = &["debug", "models"];
+
+/// Without a `model`, it asks the one Codex uses by default.
 ///
 /// Every option here is one that a version of Codex may not know, and Codex
 /// refuses to run with those: add one only when it is worth that. Together
 /// they more than halve what is sent along with the text.
-pub(super) fn arguments(instructions: &Path) -> Vec<OsString> {
+pub(super) fn arguments(instructions: &Path, model: Option<&str>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = [
         "exec",
         "--json",
@@ -48,9 +51,42 @@ pub(super) fn arguments(instructions: &Path) -> Vec<OsString> {
     // Its value is TOML, where a JSON string means the same.
     let file = serde_json::Value::from(instructions.to_string_lossy());
     arguments.push(format!("model_instructions_file={file}").into());
+    if let Some(model) = model {
+        arguments.extend(["--model".into(), model.into()]);
+    }
     // Reads the text from its standard input.
     arguments.push("-".into());
     arguments
+}
+
+/// The models in what [`LIST_MODELS`] prints, but for those Codex itself does
+/// not offer. None when it cannot be read: the command is one for debugging,
+/// so another version may print something else.
+pub(super) fn models(output: &Output) -> Vec<Model> {
+    #[derive(Deserialize)]
+    struct Printed {
+        models: Vec<Listed>,
+    }
+
+    #[derive(Deserialize)]
+    struct Listed {
+        slug: String,
+        display_name: String,
+        visibility: String,
+    }
+
+    match serde_json::from_str::<Printed>(&output.stdout) {
+        Ok(printed) => printed
+            .models
+            .into_iter()
+            .filter(|model| model.visibility == "list")
+            .map(|model| Model::new(model.slug, model.display_name))
+            .collect(),
+        Err(error) => {
+            tracing::warn!("could not read the models Codex lists: {error}");
+            Vec::new()
+        }
+    }
 }
 
 /// The kinds of lines it prints that matter here, each a JSON object.
@@ -138,7 +174,7 @@ fn failure(text: &str) -> Error {
 mod tests {
     use std::path::Path;
 
-    use super::{Output, answer, arguments};
+    use super::{Model, Output, answer, arguments, models};
     use crate::{Error, Provider};
 
     const ANSWERED: &str = concat!(
@@ -208,7 +244,27 @@ mod tests {
 
     #[test]
     fn the_path_of_the_instructions_is_quoted() {
-        let arguments = arguments(Path::new(r#"C:\a "b"\i.md"#));
+        let arguments = arguments(Path::new(r#"C:\a "b"\i.md"#), None);
         assert!(arguments.contains(&r#"model_instructions_file="C:\\a \"b\"\\i.md""#.into()));
+    }
+
+    #[test]
+    fn a_chosen_model_is_named_before_the_text() {
+        let with_model = arguments(Path::new("i.md"), Some("gpt"));
+        assert!(with_model.ends_with(&["--model".into(), "gpt".into(), "-".into()]));
+        assert!(!arguments(Path::new("i.md"), None).contains(&"--model".into()));
+    }
+
+    #[test]
+    fn the_models_codex_offers_are_listed() {
+        let listed = r#"{"models": [
+            {"slug": "gpt-2", "display_name": "GPT-2", "visibility": "list", "priority": 1},
+            {"slug": "review", "display_name": "Review", "visibility": "hide", "priority": 2}
+        ]}"#;
+        assert_eq!(
+            models(&printed(true, listed, "")),
+            [Model::new("gpt-2", "GPT-2")]
+        );
+        assert!(models(&printed(false, "", "error: unrecognized subcommand")).is_empty());
     }
 }

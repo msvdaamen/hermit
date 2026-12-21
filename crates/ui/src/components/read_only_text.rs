@@ -3,11 +3,12 @@
 use std::rc::Rc;
 
 use gpui_kit::base::Scrollbar;
-use gpui_kit::base::input::{InputAccessibility, InputEditorStyle, Textarea, TextareaState};
+use gpui_kit::base::input::{InputAccessibility, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::styled_scrollbar;
+use super::text_field::editor_style;
 use crate::theme::ActiveTheme;
 
 /// A text that fills the space it gets, and scrolls and can be copied from
@@ -37,23 +38,13 @@ impl ReadOnlyText {
 
     /// The state of a text, in Hermit's colors and named `label` for
     /// assistive technology.
-    ///
-    /// The colors are set here, once, and not while rendering: see
-    /// [`CommandInput::new_state`](super::CommandInput::new_state).
     pub fn new_state(
         text: impl Into<SharedString>,
         label: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<TextareaState> {
-        let theme = cx.theme();
-        let style = InputEditorStyle {
-            foreground: theme.foreground,
-            muted_foreground: theme.muted_foreground,
-            selection: theme.selection,
-            caret: theme.foreground,
-            ..InputEditorStyle::default()
-        };
+        let style = editor_style(cx);
         // Set on the text rather than around it, so the text scrolls to the
         // edges and its scrollbar sits there.
         let padding = |rows: f32| rems(rows).to_pixels(window.rem_size());

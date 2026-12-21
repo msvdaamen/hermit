@@ -5,17 +5,26 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::{Output, message, refuses_options};
+use super::{Model, Output, message, refuses_options};
 use crate::{Error, Provider};
 
-/// The model to ask. Not the user's default for coding, which may be slow and
+/// The model to ask when the user chose none. Not the user's default for coding, which may be slow and
 /// use up more of their plan, and not the smallest one, Haiku: that one is
 /// barely faster here and dropped a sentence it should only have corrected.
-const MODEL: &str = "sonnet";
+const DEFAULT_MODEL: &str = "sonnet";
+pub(super) const DEFAULT_MODEL_NAME: &str = "Sonnet";
+
+/// The other models, from small to large. By names that mean the newest of
+/// each, so a new one needs no new Hermit.
+pub(super) fn models() -> Vec<Model> {
+    [("haiku", "Haiku"), ("opus", "Opus"), ("fable", "Fable")]
+        .map(|(id, name)| Model::new(id, name))
+        .into()
+}
 
 /// Leaves out `--bare`, which would do much of this in one: it does not use the
 /// plan the user is signed in with, only an API key.
-pub(super) fn arguments(instructions: &Path) -> Vec<OsString> {
+pub(super) fn arguments(instructions: &Path, model: Option<&str>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = [
         "--print",
         "--output-format",
@@ -32,7 +41,7 @@ pub(super) fn arguments(instructions: &Path) -> Vec<OsString> {
         // Keeps the text out of the sessions Claude Code saves.
         "--no-session-persistence",
         "--model",
-        MODEL,
+        model.unwrap_or(DEFAULT_MODEL),
         "--system-prompt-file",
     ]
     .map(Into::into)

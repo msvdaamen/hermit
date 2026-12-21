@@ -93,7 +93,7 @@ Arithmetic and conversions are worked out by [fend](https://github.com/printfn/f
 
 ### Commands
 
-Beside applications, the launcher lists Hermit's own commands. **Hermit Settings** (found by typing "settings" or "preferences") opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
+Beside applications, the launcher lists Hermit's own commands. **Hermit Settings** (found by typing "settings" or "preferences") opens Hermit's settings window; the tray menu opens it too. It has the hotkey and whether Hermit starts when you log in (General), [your AI](#ai) (AI) and whether Hermit sends [telemetry](#telemetry) (Telemetry). A change applies right away. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
 **Format JSON** formats the JSON you have selected in another app, shows it and copies the result: select some, open Hermit and run the command. `Escape` goes back to the search. With nothing selected, it takes the text on the clipboard instead, and also when the selected text does not start like JSON (`{` or `[`) and the text on the clipboard does: on Wayland, text usually stays selected long after you are done with it. When the text has a mistake, Hermit says where, and leaves the clipboard alone. Only the space between values changes, so long numbers, the order of keys and repeated keys stay as they were. On macOS, Hermit needs your permission to read text in other apps (System Settings → Privacy & Security → Accessibility); without it, the command still works with the clipboard.
 
@@ -103,16 +103,25 @@ Beside applications, the launcher lists Hermit's own commands. **Hermit Settings
 
 Hermit has no AI of its own, and asks for no account or API key. It uses the plan you already have with a provider, by running that provider's command line tool, which you install and sign in to yourself:
 
-| Provider | Tool | Sign in with | Model |
+| Provider | Tool | Sign in with | Default model |
 | --- | --- | --- | --- |
 | Claude | [Claude Code](https://code.claude.com/docs) | `claude auth login` | Sonnet |
 | OpenAI | [Codex](https://developers.openai.com/codex) | `codex login` | Codex's default |
 
-With both installed, Hermit uses Claude. What it asks counts towards your plan's limits, or is billed to your API key if that is how you set the tool up. Hermit never reads or stores how you are signed in.
+With both installed, Hermit uses Claude. Hermit Settings → AI changes that, and more:
+
+- **Provider:** who answers. Each provider keeps its own model and location.
+- **Model:** which of the provider's models answers. A smaller one is faster, but may miss more: of Claude's, Haiku left out a sentence while correcting a text that Sonnet got right.
+- **Location:** where the provider's tool is, when Hermit does not find it by itself.
+- **Instructions:** what you want of every answer, such as "use British spelling". They go to the provider with each text, after what the command itself asks.
+
+They are saved as `ai` in `settings.json`.
+
+What Hermit asks counts towards your plan's limits, or is billed to your API key if that is how you set the tool up. Hermit never reads or stores how you are signed in.
 
 A text goes to the provider only when you run a command that uses AI. The tools are coding agents, but Hermit has them only answer: they run without a shell, in an empty temporary folder, without your own settings and extensions for them, and without saving the conversation.
 
-Hermit looks for a tool in `PATH` and in the folders their installers use, such as `~/.local/bin`. The way it runs them is in `crates/ai/src/provider/`. After changing it, try it with the tools you have installed, which takes a little from your plan:
+Hermit looks for a tool in `PATH` and in the folders their installers use, such as `~/.local/bin`, unless you set its location in Hermit Settings. The way it runs them is in `crates/ai/src/provider/`. After changing it, try it with the tools you have installed, which takes a little from your plan:
 
 ```sh
 cargo test -p hermit-ai -- --ignored
@@ -198,6 +207,7 @@ crates/
       main.rs        # Starts every part and ties them together
       launcher/      # The launcher window, toggled by the hotkey, and its result list
       settings.rs    # The settings window, opened by the "Hermit Settings" command or the tray menu
+      settings/      # Its larger pages: AI
       onboarding.rs  # The setup window shown on the first start: hotkey and start at login
       preferences.rs # What the user chose in settings, kept in a JSON file
       commands.rs    # Hermit's own commands, listed in the launcher beside applications

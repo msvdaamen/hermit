@@ -3,7 +3,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use crate::Provider;
+use crate::{Provider, Settings};
 
 /// What the file of a program may end in.
 #[cfg(not(target_os = "windows"))]
@@ -12,12 +12,26 @@ const EXTENSIONS: &[&str] = &[""];
 #[cfg(target_os = "windows")]
 const EXTENSIONS: &[&str] = &[".exe", ".cmd"];
 
-/// The first of `providers` whose tool is installed, and that tool.
-pub(crate) fn find_first(providers: &[Provider]) -> Option<(Provider, PathBuf)> {
-    let folders = folders();
-    providers
-        .iter()
-        .find_map(|&provider| Some((provider, find(provider, &folders)?)))
+/// The tool of `provider`: where the user says it is, or else where it is
+/// found. `None` when it is not there: a tool found elsewhere is not the one
+/// the user means.
+pub(crate) fn locate(provider: Provider, settings: &Settings) -> Option<PathBuf> {
+    match settings.program(provider) {
+        Some(program) => {
+            let program = expand_home(program, env::home_dir().as_deref());
+            (program.is_absolute() && is_program(&program)).then_some(program)
+        }
+        None => find(provider, &folders()),
+    }
+}
+
+/// `path` with a `~` in front replaced by the folder `home`, as a shell does:
+/// people copy paths like that.
+fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
+    match (path.strip_prefix("~"), home) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_owned(),
+    }
 }
 
 /// The tool of `provider`, in the first of `folders` that has it.
@@ -84,8 +98,8 @@ mod tests {
 
     use hermit_base::storage::TestDir;
 
-    use super::{EXTENSIONS, find};
-    use crate::Provider;
+    use super::{EXTENSIONS, expand_home, find, locate};
+    use crate::{Provider, Settings};
 
     fn install(folder: &Path, name: &str) -> PathBuf {
         fs::create_dir_all(folder).unwrap();
@@ -111,6 +125,30 @@ mod tests {
         let first = install(&folders[1], "claude");
         assert_eq!(find(Provider::Claude, &folders), Some(first));
         assert_eq!(find(Provider::OpenAi, &folders), None);
+    }
+
+    #[test]
+    fn the_program_the_user_names_is_the_only_one_used() {
+        let dir = TestDir::new("ai-locate");
+        let program = install(&dir.file("bin"), "claude");
+        let mut settings = Settings::default();
+        settings.set_program(Provider::Claude, Some(program.clone()));
+        assert_eq!(locate(Provider::Claude, &settings), Some(program));
+
+        for missing in [dir.file("bin").join("nope"), "claude".into()] {
+            settings.set_program(Provider::Claude, Some(missing));
+            assert_eq!(locate(Provider::Claude, &settings), None);
+        }
+    }
+
+    #[test]
+    fn a_tilde_is_the_home_folder() {
+        let home = Path::new("/home/ada");
+        let expand = |path| expand_home(Path::new(path), Some(home));
+        assert_eq!(expand("~/bin/claude"), home.join("bin/claude"));
+        assert_eq!(expand("/bin/~/claude"), Path::new("/bin/~/claude"));
+        assert_eq!(expand("~ada/claude"), Path::new("~ada/claude"));
+        assert_eq!(expand_home(Path::new("~/a"), None), Path::new("~/a"));
     }
 
     #[test]

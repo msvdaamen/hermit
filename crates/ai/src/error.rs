@@ -11,6 +11,8 @@ use crate::Provider;
 pub enum Error {
     /// No provider's tool was found.
     NothingInstalled,
+    /// The tool of the provider the user chose was not found.
+    NotInstalled(Provider),
     /// The tool is there, but the user is not signed in to it.
     SignedOut(Provider),
     /// The tool does not know what Hermit asks of it.
@@ -31,6 +33,7 @@ impl Error {
     pub(crate) fn id(&self) -> &'static str {
         match self {
             Self::NothingInstalled => "nothing_installed",
+            Self::NotInstalled(_) => "not_installed",
             Self::SignedOut(_) => "signed_out",
             Self::Unsupported(_) => "unsupported",
             Self::NotStarted(_) => "not_started",
@@ -51,6 +54,12 @@ impl fmt::Display for Error {
                      one of them, sign in to it, then try again."
                 )
             }
+            Self::NotInstalled(provider) => write!(
+                f,
+                "{} was not found. Install it, or choose another provider or its location in \
+                 Hermit Settings, under AI.",
+                provider.tool()
+            ),
             Self::SignedOut(provider) => write!(
                 f,
                 "You are not signed in to {}. Run “{}” in a terminal, then try again.",
