@@ -3842,15 +3842,12 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "hermit-ai"
 version = "0.0.0"
 dependencies = [
- "anyhow",
- "async-process",
  "futures",
  "gpui-kit",
- "hermit-base",
  "serde",
  "serde_json",
- "tempfile",
  "tracing",
+ "ureq",
 ]
 
 [[package]]

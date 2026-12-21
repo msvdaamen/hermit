@@ -243,7 +243,7 @@ mod tests {
     use gpui_kit::{
         AnyWindowHandle, AppContext as _, ClipboardItem, TestAppContext, WindowOptions,
     };
-    use hermit_ai::Error;
+    use hermit_ai::{Error, Provider};
     use hermit_selection::Reading;
 
     use super::CorrectionPage;
@@ -364,9 +364,17 @@ mod tests {
     #[gpui_kit::test]
     fn an_ai_that_does_not_answer_is_explained(cx: &mut TestAppContext) {
         let selected = Reading::Text("helo".into());
-        let page = open(cx, selected, Some("other"), Err(Error::NothingInstalled));
+        let page = open(
+            cx,
+            selected,
+            Some("other"),
+            Err(Error::NoKey(Provider::Claude)),
+        );
         finish(cx, page);
-        assert_eq!(message(cx, page), Error::NothingInstalled.to_string());
+        assert_eq!(
+            message(cx, page),
+            Error::NoKey(Provider::Claude).to_string()
+        );
         assert_eq!(clipboard(cx).as_deref(), Some("other"));
     }
 

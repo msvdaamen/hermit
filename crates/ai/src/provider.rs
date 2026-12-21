@@ -1,25 +1,34 @@
-//! The AI providers, and how the command line tool of each is asked.
+//! The AI providers, and how the API of each is asked.
 
 mod claude;
-mod codex;
+mod openai;
 
-use std::ffi::OsString;
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::Error;
+use crate::http::{Call, Reply};
+use crate::key::Key;
+use crate::{Error, Request};
 
-/// Who runs the AI: the user has a plan with them, and their command line tool
-/// installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The most an answer may be, in tokens: the longest text Hermit sends, in the
+/// languages that take the most, and what the AI thinks before it answers. Only
+/// what is used is billed.
+const MAX_TOKENS: u32 = 64_000;
+
+/// Who runs the AI: the user has an account and an API key with them.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Provider {
-    /// Anthropic's, through Claude Code.
+    /// Anthropic's.
+    #[default]
     Claude,
-    /// The models behind ChatGPT, through Codex.
     OpenAi,
 }
 
 impl Provider {
-    /// Every provider, the one to try first in front.
+    /// Every provider, the default one in front.
     pub const ALL: &[Self] = &[Self::Claude, Self::OpenAi];
 
     /// Its name, as people know it.
@@ -30,73 +39,119 @@ impl Provider {
         }
     }
 
-    /// The name of its command line tool.
-    pub fn tool(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::OpenAi => "Codex",
-        }
-    }
-
-    /// Names it in logs and telemetry.
-    pub(crate) fn id(self) -> &'static str {
+    /// Names it in logs, telemetry, settings and the password store.
+    pub fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::OpenAi => "openai",
         }
     }
 
-    /// The file name of the tool, without an extension.
-    pub(crate) fn program(self) -> &'static str {
+    /// The page where the user makes an API key.
+    pub fn keys_url(self) -> &'static str {
         match self {
-            Self::Claude => "claude",
-            Self::OpenAi => "codex",
+            Self::Claude => "https://platform.claude.com/settings/keys",
+            Self::OpenAi => "https://platform.openai.com/api-keys",
         }
     }
 
-    /// What signs the user in to the tool.
-    pub(crate) fn sign_in_command(self) -> &'static str {
+    /// The model asked when the user chose none.
+    pub fn default_model(self) -> Model {
+        let (id, name) = match self {
+            Self::Claude => claude::DEFAULT_MODEL,
+            Self::OpenAi => openai::DEFAULT_MODEL,
+        };
+        Model::new(id, name)
+    }
+
+    /// Has the model with the id `model` answer `request`.
+    pub(crate) fn ask(self, model: &str, request: &Request, key: &Key) -> Call {
         match self {
-            Self::Claude => "claude auth login",
-            Self::OpenAi => "codex login",
+            Self::Claude => claude::ask(model, request, key),
+            Self::OpenAi => openai::ask(model, request, key),
         }
     }
 
-    /// What to run the tool with so that it follows the instructions in the
-    /// file `instructions` on the text it reads from its standard input.
-    pub(crate) fn arguments(self, instructions: &Path) -> Vec<OsString> {
-        match self {
-            Self::Claude => claude::arguments(instructions),
-            Self::OpenAi => codex::arguments(instructions),
-        }
-    }
-
-    /// The answer in what the tool printed.
-    pub(crate) fn answer(self, output: &Output) -> Result<String, Error> {
+    /// The answer in the `reply` to [`Self::ask`].
+    pub(crate) fn answer(self, reply: &Reply) -> Result<String, Error> {
+        let body = self.accepted(reply)?;
         let answer = match self {
-            Self::Claude => claude::answer(output),
-            Self::OpenAi => codex::answer(output),
+            Self::Claude => claude::answer(body),
+            Self::OpenAi => openai::answer(body),
         }?;
         if answer.trim().is_empty() {
             return Err(Error::Failed(self, None));
         }
         Ok(answer)
     }
+
+    /// Lists the models the key may use.
+    pub(crate) fn list_models(self, key: &Key) -> Call {
+        match self {
+            Self::Claude => claude::list_models(key),
+            Self::OpenAi => openai::list_models(key),
+        }
+    }
+
+    /// The models to choose from in the `reply` to [`Self::list_models`],
+    /// without the default one.
+    pub(crate) fn models(self, reply: &Reply) -> Result<Vec<Model>, Error> {
+        let body = self.accepted(reply)?;
+        let mut models = match self {
+            Self::Claude => claude::models(body),
+            Self::OpenAi => openai::models(body),
+        };
+        let default = self.default_model();
+        models.retain(|model| model.id != default.id);
+        Ok(models)
+    }
+
+    /// The body of `reply`, unless it says that something is wrong. Both
+    /// providers say so in the same way.
+    fn accepted(self, reply: &Reply) -> Result<&Value, Error> {
+        match reply.status {
+            200..300 => Ok(&reply.body),
+            401 => Err(Error::KeyRejected(self)),
+            500.. => Err(Error::Busy(self)),
+            _ => Err(Error::Failed(
+                self,
+                reply.body["error"]["message"].as_str().and_then(message),
+            )),
+        }
+    }
 }
 
-/// What a tool printed, and whether it says it succeeded.
-#[derive(Debug, Default)]
-pub(crate) struct Output {
-    pub succeeded: bool,
-    pub stdout: String,
-    pub stderr: String,
+/// A model that can answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Model {
+    id: String,
+    name: String,
 }
 
-/// The longest message of a tool to show.
+impl Model {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
+    /// What the provider's API knows it by.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// What people know it by.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// The longest message of a provider to show.
 const MAX_MESSAGE_CHARS: usize = 300;
 
-/// A tool's own message, made to fit on Hermit's page: on one line and not too
-/// long. `None` when there is nothing in it.
+/// A provider's own message, made to fit on Hermit's page: on one line and not
+/// too long. `None` when there is nothing in it.
 fn message(text: &str) -> Option<String> {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.is_empty() {
@@ -108,16 +163,13 @@ fn message(text: &str) -> Option<String> {
     }
 }
 
-/// Whether a tool stopped because it does not know one of Hermit's options:
-/// `stderr` has one of the phrases it says so with.
-fn refuses_options(stderr: &str, phrases: &[&str]) -> bool {
-    let stderr = stderr.to_lowercase();
-    phrases.iter().any(|phrase| stderr.contains(phrase))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{MAX_MESSAGE_CHARS, message};
+    use serde_json::{Value, json};
+
+    use super::{MAX_MESSAGE_CHARS, Provider, message};
+    use crate::Error;
+    use crate::http::Reply;
 
     #[test]
     fn a_message_is_put_on_one_line_and_kept_short() {
@@ -126,5 +178,31 @@ mod tests {
         let long = message(&"é".repeat(MAX_MESSAGE_CHARS + 1)).unwrap();
         assert_eq!(long.chars().count(), MAX_MESSAGE_CHARS + 1);
         assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn what_is_wrong_is_told_apart() {
+        let limit = json!({ "error": { "message": "You reached\nyour limit." } });
+        for &provider in Provider::ALL {
+            for (status, body, error) in [
+                (401, limit.clone(), Error::KeyRejected(provider)),
+                (
+                    429,
+                    limit.clone(),
+                    Error::Failed(provider, Some("You reached your limit.".into())),
+                ),
+                (404, Value::Null, Error::Failed(provider, None)),
+                (302, Value::Null, Error::Failed(provider, None)),
+                (500, limit.clone(), Error::Busy(provider)),
+                (529, Value::Null, Error::Busy(provider)),
+                (200, Value::Null, Error::Failed(provider, None)),
+            ] {
+                let reply = Reply { status, body };
+                assert_eq!(provider.answer(&reply), Err(error.clone()));
+                if status != 200 {
+                    assert_eq!(provider.models(&reply), Err(error));
+                }
+            }
+        }
     }
 }

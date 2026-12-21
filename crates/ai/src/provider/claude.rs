@@ -1,141 +1,150 @@
-//! Claude Code, run as `claude --print`: it answers once and exits.
+//! Claude, through Anthropic's [Messages API].
+//!
+//! [Messages API]: https://platform.claude.com/docs/en/api/messages
 
-use std::ffi::OsString;
-use std::path::Path;
+use serde_json::{Value, json};
 
-use serde::Deserialize;
+use super::{MAX_TOKENS, Model, Provider};
+use crate::http::Call;
+use crate::key::Key;
+use crate::{Error, Request};
 
-use super::{Output, message, refuses_options};
-use crate::{Error, Provider};
+/// Sonnet, by its id and name. A smaller model, Haiku, is hardly faster, and
+/// left out a sentence of a text it was to correct.
+pub(super) const DEFAULT_MODEL: (&str, &str) = ("claude-sonnet-5-5", "Claude Sonnet 5.5");
 
-/// The model to ask. Not the user's default for coding, which may be slow and
-/// use up more of their plan, and not the smallest one, Haiku: that one is
-/// barely faster here and dropped a sentence it should only have corrected.
-const MODEL: &str = "sonnet";
+const API: &str = "https://api.anthropic.com/v1";
 
-/// Leaves out `--bare`, which would do much of this in one: it does not use the
-/// plan the user is signed in with, only an API key.
-pub(super) fn arguments(instructions: &Path) -> Vec<OsString> {
-    let mut arguments: Vec<OsString> = [
-        "--print",
-        "--output-format",
-        "json",
-        // Answers without thinking it over first.
-        "--effort",
-        "low",
-        // No tools, so it can only answer.
-        "--tools",
-        "",
-        // Without the user's hooks, plugins, instructions and MCP servers.
-        "--safe-mode",
-        "--strict-mcp-config",
-        // Keeps the text out of the sessions Claude Code saves.
-        "--no-session-persistence",
-        "--model",
-        MODEL,
-        "--system-prompt-file",
+/// The version of the API this is written for.
+const VERSION: &str = "2026-10-21";
+
+fn headers(key: &Key) -> Vec<(&'static str, String)> {
+    vec![
+        ("x-api-key", key.secret().to_owned()),
+        ("anthropic-version", VERSION.to_owned()),
     ]
-    .map(Into::into)
-    .into();
-    arguments.push(instructions.into());
-    arguments
 }
 
-/// The one JSON object it prints.
-#[derive(Deserialize)]
-struct Printed {
-    is_error: bool,
-    /// The answer, or what went wrong.
-    #[serde(default)]
-    result: String,
-    /// Which kind of error, for some.
-    #[serde(default)]
-    api_error: Option<String>,
-}
-
-pub(super) fn answer(output: &Output) -> Result<String, Error> {
-    const PROVIDER: Provider = Provider::Claude;
-
-    let Ok(printed) = serde_json::from_str::<Printed>(&output.stdout) else {
-        return Err(
-            if refuses_options(&output.stderr, &["unknown option", "argument missing"]) {
-                Error::Unsupported(PROVIDER)
-            } else {
-                Error::Failed(PROVIDER, message(&output.stderr))
-            },
-        );
-    };
-    if !printed.is_error && output.succeeded {
-        return Ok(printed.result);
+pub(super) fn ask(model: &str, request: &Request, key: &Key) -> Call {
+    Call {
+        url: format!("{API}/messages"),
+        headers: headers(key),
+        body: Some(json!({
+            "model": model,
+            "max_tokens": MAX_TOKENS,
+            // The user waits for it.
+            "output_config": { "effort": "low" },
+            "system": request.instructions(),
+            "messages": [{ "role": "user", "content": request.text() }],
+        })),
     }
-    // Older versions do not say which kind of error it is.
-    let is_signed_out =
-        printed.api_error.as_deref() == Some("no_credential") || printed.result.contains("/login");
-    Err(if is_signed_out {
-        Error::SignedOut(PROVIDER)
-    } else {
-        Error::Failed(PROVIDER, message(&printed.result))
-    })
+}
+
+pub(super) fn answer(body: &Value) -> Result<String, Error> {
+    match body["stop_reason"].as_str() {
+        Some("refusal") => return Err(Error::Declined(Provider::Claude)),
+        // Part of an answer would pass for all of it.
+        Some("max_tokens" | "model_context_window_exceeded") => {
+            return Err(Error::TooLong(Provider::Claude));
+        }
+        _ => {}
+    }
+    Ok(body["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "text")
+        .filter_map(|block| block["text"].as_str())
+        .collect())
+}
+
+pub(super) fn list_models(key: &Key) -> Call {
+    Call {
+        url: format!("{API}/models?limit=1000"),
+        headers: headers(key),
+        body: None,
+    }
+}
+
+/// Those that know the effort [`ask`] asks for: older ones refuse it.
+pub(super) fn models(body: &Value) -> Vec<Model> {
+    body["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|model| model["capabilities"]["effort"]["low"]["supported"] == true)
+        .filter_map(|model| {
+            Some(Model::new(
+                model["id"].as_str()?,
+                model["display_name"].as_str()?,
+            ))
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Output, answer};
-    use crate::{Error, Provider};
+    use serde_json::json;
 
-    fn printed(succeeded: bool, stdout: &str) -> Output {
-        Output {
-            succeeded,
-            stdout: stdout.into(),
-            stderr: String::new(),
-        }
-    }
+    use super::{answer, ask, models};
+    use crate::key::Key;
+    use crate::{Error, Provider, Request};
 
     #[test]
-    fn the_answer_is_the_result() {
-        let output = printed(
-            true,
-            r#"{"type":"result","is_error":false,"result":"Two\napples","usage":{}}"#,
-        );
-        assert_eq!(answer(&output), Ok("Two\napples".into()));
-    }
-
-    #[test]
-    fn being_signed_out_is_told_from_other_errors() {
-        for stdout in [
-            r#"{"is_error":true,"api_error":"no_credential","result":"Not logged in"}"#,
-            r#"{"is_error":true,"result":"Not logged in · Please run /login"}"#,
-        ] {
-            let error = answer(&printed(false, stdout)).unwrap_err();
-            assert_eq!(error, Error::SignedOut(Provider::Claude), "{stdout}");
-        }
-
-        let limit = r#"{"is_error":true,"result":"You've hit your limit"}"#;
+    fn the_text_is_kept_apart_from_the_instructions() {
+        let request = Request::new("Correct it.", "helo");
+        let call = ask("claude-test", &request, &Key::new("sk-1").unwrap());
+        assert!(call.headers.contains(&("x-api-key", "sk-1".into())));
+        let body = call.body.unwrap();
+        assert_eq!(body["model"], "claude-test");
+        assert_eq!(body["system"], "Correct it.");
         assert_eq!(
-            answer(&printed(false, limit)),
-            Err(Error::Failed(
-                Provider::Claude,
-                Some("You've hit your limit".into())
-            ))
+            body["messages"],
+            json!([{ "role": "user", "content": "helo" }])
         );
     }
 
     #[test]
-    fn an_error_is_never_taken_for_an_answer() {
-        // It may exit with success and still report an error, or the reverse.
-        let error = r#"{"is_error":true,"result":"Overloaded"}"#;
-        assert!(answer(&printed(true, error)).is_err());
-        let failed = r#"{"is_error":false,"result":"Half an ans"}"#;
-        assert!(answer(&printed(false, failed)).is_err());
-        assert!(answer(&printed(true, "not JSON")).is_err());
+    fn the_answer_is_the_text_without_the_thinking() {
+        let body = json!({
+            "stop_reason": "end_turn",
+            "content": [
+                { "type": "thinking", "thinking": "Hm.", "signature": "" },
+                { "type": "text", "text": "hel" },
+                { "type": "text", "text": "lo" },
+            ],
+        });
+        assert_eq!(answer(&body), Ok("hello".into()));
     }
 
     #[test]
-    fn a_version_without_an_option_is_unsupported() {
-        let output = Output {
-            stderr: "error: unknown option '--safe-mode'".into(),
-            ..Output::default()
+    fn half_an_answer_is_none() {
+        let content = json!([{ "type": "text", "text": "hel" }]);
+        for (reason, error) in [
+            ("max_tokens", Error::TooLong(Provider::Claude)),
+            ("refusal", Error::Declined(Provider::Claude)),
+        ] {
+            let body = json!({ "stop_reason": reason, "content": content });
+            assert_eq!(answer(&body), Err(error));
+        }
+    }
+
+    #[test]
+    fn models_that_would_refuse_the_question_are_left_out() {
+        let model = |id: &str, effort: bool| {
+            json!({
+                "id": id,
+                "display_name": id.to_uppercase(),
+                "capabilities": {
+                    "effort": { "supported": effort, "low": { "supported": effort } },
+                },
+            })
         };
-        assert_eq!(answer(&output), Err(Error::Unsupported(Provider::Claude)));
+        let body = json!({
+            "data": [model("new", true), model("old", false), { "id": "odd" }],
+        });
+        let models = models(&body);
+        assert_eq!(models.len(), 1);
+        assert_eq!((models[0].id(), models[0].name()), ("new", "NEW"));
     }
 }
