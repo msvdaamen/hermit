@@ -230,8 +230,8 @@ pub fn requests_for_test(cx: &App) -> Vec<Request> {
 /// want of every answer comes after the instructions of `request`.
 ///
 /// Takes seconds, and longer for a long text, so show that Hermit is waiting.
-/// Dropping the task stops waiting; the provider may still finish the answer,
-/// and bill it.
+/// Dropping the task hangs up on the provider, so that it stops too. It bills
+/// what it did until then.
 ///
 /// # Errors
 ///

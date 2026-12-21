@@ -50,8 +50,9 @@ struct CorrectionPage {
     /// Takes the keys while there is no text to, so Escape still works.
     focus_handle: FocusHandle,
     /// Corrects the text, and shows that reading it takes long if it does.
-    /// Dropping them with the page stops them, so nothing is copied once it is
-    /// gone.
+    /// Dropping them with the page stops them, and the AI with them: when the
+    /// user goes back, or the launcher closes because it lost focus. Nothing is
+    /// copied then.
     _tasks: [Task<()>; 2],
 }
 
