@@ -61,6 +61,9 @@ What a feature needs of the launcher, it gets without the launcher naming it:
 - To work with the text selected in that app, a feature depends on `hermit-selection`, a service,
   and calls `hermit_selection::read` from a `Page`, so the launcher keeps focus until the text is
   there. The app already notes which app to read from.
+- To have an AI do something, a feature depends on `hermit-ai`, a service, and calls
+  `hermit_ai::ask` from a `Page`, which shows that it is waiting. It writes the instructions; which
+  provider answers is not its concern. Only a command that says so may send the user's text.
 - A feature whose items changed calls `hermit_search::rescan` with their kind, which does
   nothing when the app left its source out. A source listed
   with `Source::scanned` is also read each time the launcher opens; one too slow for that, or

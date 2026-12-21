@@ -14,6 +14,7 @@ icon_assets!(
         Calculator,
         Keyboard,
         Power,
+        SpellCheck,
         TextCursorInput
     ]
 );

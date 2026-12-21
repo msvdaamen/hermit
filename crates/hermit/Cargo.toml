@@ -16,6 +16,7 @@ hermit-search.workspace = true
 hermit-selection.workspace = true
 hermit-telemetry.workspace = true
 hermit-ui.workspace = true
+hermit-writing.workspace = true
 
 anyhow.workspace = true
 dirs.workspace = true

@@ -3826,6 +3826,7 @@ dependencies = [
  "hermit-selection",
  "hermit-telemetry",
  "hermit-ui",
+ "hermit-writing",
  "serde",
  "serde_json",
  "tracing",
@@ -3836,6 +3837,21 @@ name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
+
+[[package]]
+name = "hermit-ai"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-process",
+ "futures",
+ "gpui-kit",
+ "hermit-base",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
 
 [[package]]
 name = "hermit-apps"
@@ -4006,6 +4022,18 @@ name = "hermit-ui"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+]
+
+[[package]]
+name = "hermit-writing"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "hermit-ai",
+ "hermit-search",
+ "hermit-selection",
+ "hermit-ui",
+ "tracing",
 ]
 
 [[package]]

@@ -1,17 +1,14 @@
 //! The launcher page that formats the user's text, shows the result and
 //! copies it.
 
-use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::base::input::{InputAccessibility, InputEditorStyle, Textarea, TextareaState};
-use gpui_kit::base::{Scrollbar, TestSupportExt as _};
+use gpui_kit::base::input::TextareaState;
 use gpui_kit::*;
 
 use hermit_search::{Page, PageEvent};
 use hermit_selection::Reading;
-use hermit_ui::components::styled_scrollbar;
-use hermit_ui::theme::ActiveTheme;
+use hermit_ui::components::{PageMessage, PageStatus, ReadOnlyText};
 
 use crate::Format;
 
@@ -58,8 +55,6 @@ enum Content {
     /// Waiting for the app that holds the text.
     Waiting { is_slow: bool },
     Formatted {
-        /// Read-only, so long text scrolls and can be copied from with the
-        /// keyboard.
         text: Entity<TextareaState>,
         origin: Origin,
     },
@@ -119,38 +114,8 @@ impl FormatPage {
     ) -> Content {
         cx.write_to_clipboard(ClipboardItem::new_string(formatted.text.clone()));
 
-        let theme = cx.theme();
-        let style = InputEditorStyle {
-            foreground: theme.foreground,
-            muted_foreground: theme.muted_foreground,
-            selection: theme.selection,
-            caret: theme.foreground,
-            ..InputEditorStyle::default()
-        };
-        // Set on the text rather than around it, so the text scrolls to the
-        // edges and its scrollbar sits there.
-        let padding = |rows: f32| rems(rows).to_pixels(window.rem_size());
-        let paddings = Edges {
-            top: padding(0.75),
-            bottom: padding(0.75),
-            left: padding(1.),
-            right: padding(1.),
-        };
-        let text = cx.new(|cx| {
-            let mut state = TextareaState::new(window, cx).default_value(formatted.text);
-            state.set_readonly(true, cx);
-            state.set_editor_style(style);
-            state.set_editor_paddings(paddings);
-            // Lines wrap, so there is only ever one to scroll along.
-            state.set_scrollbar_renderer(Some(Rc::new(|editor, _, cx| {
-                styled_scrollbar(Scrollbar::vertical(&editor), cx).into_any_element()
-            })));
-            state.set_accessibility(
-                InputAccessibility::new(Some(Role::MultilineTextInput))
-                    .with_label(Some(format!("Formatted {}", format.name).into())),
-            );
-            state
-        });
+        let label = format!("Formatted {}", format.name);
+        let text = ReadOnlyText::new_state(formatted.text, label, window, cx);
         window.focus(&text.focus_handle(cx), cx);
         Content::Formatted {
             text,
@@ -231,57 +196,28 @@ async fn format_users_text(
 impl EventEmitter<PageEvent> for FormatPage {}
 
 impl Render for FormatPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let message: SharedString = match &self.content {
             Content::Formatted { text, origin } => {
                 return div()
                     .size_full()
                     .flex()
                     .flex_col()
-                    .text_sm()
                     .child(
                         div()
                             .flex_1()
                             .min_h_0()
-                            .font_family(theme.mono_font_family.clone())
-                            .child(Textarea::new(text)),
+                            .child(ReadOnlyText::new(text).code()),
                     )
-                    .child(
-                        div()
-                            .id("format-status")
-                            .role(Role::Status)
-                            .aria_label(origin.done())
-                            .flex_shrink_0()
-                            .px_4()
-                            .py_2()
-                            .border_t_1()
-                            .border_color(theme.border)
-                            .text_color(theme.muted_foreground)
-                            .child(origin.done())
-                            .test_support(),
-                    )
+                    .child(PageStatus::new("format-status", origin.done()))
                     .into_any_element();
             }
             Content::Waiting { is_slow: true } => "Reading the text…".into(),
             Content::Waiting { is_slow: false } => SharedString::default(),
             Content::Message(message) => message.clone(),
         };
-        div()
-            .id("format-message")
-            .role(Role::Status)
-            .aria_label(message.clone())
+        PageMessage::new("format-message", message)
             .track_focus(&self.focus_handle)
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .px_4()
-            .text_center()
-            .text_sm()
-            .text_color(theme.muted_foreground)
-            .child(div().max_w(rems(28.)).child(message))
-            .test_support()
             .into_any_element()
     }
 }
