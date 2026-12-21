@@ -97,34 +97,32 @@ Beside applications, the launcher lists Hermit's own commands. **Hermit Settings
 
 **Format JSON** formats the JSON you have selected in another app, shows it and copies the result: select some, open Hermit and run the command. `Escape` goes back to the search. With nothing selected, it takes the text on the clipboard instead, and also when the selected text does not start like JSON (`{` or `[`) and the text on the clipboard does: on Wayland, text usually stays selected long after you are done with it. When the text has a mistake, Hermit says where, and leaves the clipboard alone. Only the space between values changes, so long numbers, the order of keys and repeated keys stay as they were. On macOS, Hermit needs your permission to read text in other apps (System Settings → Privacy & Security → Accessibility); without it, the command still works with the clipboard.
 
-**Fix Spelling and Grammar** corrects the text you have selected in another app, shows it and copies the result, ready to paste. While it works, the page shows the text it is correcting; `Escape` stops it and goes back to the search. With nothing selected, it takes the text on the clipboard instead. It changes mistakes only, not the language, wording or formatting, and leaves the clipboard alone when it finds none. It takes up to 20,000 characters at a time, and uses [your own AI](#ai).
+**Fix Spelling and Grammar** corrects the text you have selected in another app, shows it and copies the result, ready to paste. While it works, the page shows the text it is correcting; `Escape` goes back to the search, and nothing is copied. With nothing selected, it takes the text on the clipboard instead. It changes mistakes only, not the language, wording or formatting, and leaves the clipboard alone when it finds none. It takes up to 20,000 characters at a time, and uses [your own AI](#ai).
 
 ### AI
 
-Hermit has no AI of its own, and asks for no account or API key. It uses the plan you already have with a provider, by running that provider's command line tool, which you install and sign in to yourself:
+Hermit has no AI of its own. It asks a provider you have an account with, through their API and with your own API key, so they bill you for what it uses:
 
-| Provider | Tool | Sign in with | Default model |
-| --- | --- | --- | --- |
-| Claude | [Claude Code](https://code.claude.com/docs) | `claude auth login` | Sonnet |
-| OpenAI | [Codex](https://developers.openai.com/codex) | `codex login` | Codex's default |
+| Provider | Get a key | Default model |
+| --- | --- | --- |
+| Claude (Anthropic) | [platform.claude.com](https://platform.claude.com/settings/keys) | Claude Sonnet 5.5 |
+| OpenAI | [platform.openai.com](https://platform.openai.com/api-keys) | GPT-6.2 Sol |
 
-With both installed, Hermit uses Claude. Hermit Settings → AI changes that, and more:
+A key is not part of a Claude or ChatGPT plan: the API is paid for apart from those. Paste your key in Hermit Settings → AI, which also has:
 
-- **Provider:** who answers. Each provider keeps its own model and location.
-- **Model:** which of the provider's models answers. A smaller one is faster, but may miss more: of Claude's, Haiku left out a sentence while correcting a text that Sonnet got right.
-- **Location:** where the provider's tool is, when Hermit does not find it by itself.
+- **Provider:** who answers, Claude until you choose. Each provider keeps its own key and model.
+- **Model:** which of the provider's models answers, from the list your key gives. A smaller one is cheaper, but may miss more: Haiku and Luna left out a sentence while correcting a text that the default models got right. Models that cannot be told to answer quickly are left out.
 - **Instructions:** what you want of every answer, such as "use British spelling". They go to the provider with each text, after what the command itself asks.
 
-They are saved as `ai` in `settings.json`.
+Your key is kept in the system's password store: the login keychain on macOS, Credential Manager on Windows, and the Secret Service on Linux, such as KWallet or GNOME Keyring. Without one of those on Linux, Hermit cannot keep a key. (The part of GPUI that stores it labels it `zed-github-account` there; Hermit's have a `url` that starts with `dev.hermit.Hermit/ai/`.) The key goes to its own provider only, and never into `settings.json`, logs or telemetry. The other choices are saved as `ai` in `settings.json`.
 
-What Hermit asks counts towards your plan's limits, or is billed to your API key if that is how you set the tool up. Hermit never reads or stores how you are signed in.
+A text goes to the provider only when you run a command that uses AI. OpenAI is asked not to store it. How long each keeps what it gets is in their terms.
 
-A text goes to the provider only when you run a command that uses AI. The tools are coding agents, but Hermit has them only answer: they run without a shell, in an empty temporary folder, without your own settings and extensions for them, and without saving the conversation.
-
-Hermit looks for a tool in `PATH` and in the folders their installers use, such as `~/.local/bin`, unless you set its location in Hermit Settings. The way it runs them is in `crates/ai/src/provider/`. After changing it, try it with the tools you have installed, which takes a little from your plan:
+How each provider is asked is in `crates/ai/src/provider/`. After changing it, try it with the real ones. The first command checks that they turn down a made-up key, which is free. The second asks them with the keys in `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, those that are set, for a fraction of a cent:
 
 ```sh
-cargo test -p hermit-ai -- --ignored
+cargo test -p hermit-ai -- --ignored the_providers_reject
+cargo test -p hermit-ai -- --ignored the_providers_answer
 ```
 
 ### Tray icon
@@ -144,7 +142,7 @@ Only one Hermit runs at a time: starting it again while it is running just exits
 
 ### Telemetry
 
-Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates, asking an AI), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is text you selected in another app or copied, nor an AI's answer, nor the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. About asking an AI, Hermit records the provider, how long it took and the kind of error, if any, never the text, the answer or what the provider's tool printed. Code records spans and events with [`tracing`](https://docs.rs/tracing); the `hermit-telemetry` crate (`crates/telemetry`) routes them to Sentry, and is the only crate that depends on the Sentry SDK. Metrics go through `hermit_telemetry::metrics`, because `tracing` has no metrics API.
+Hermit reports to [Sentry](https://sentry.io/): crashes (panics), errors, traces (startup, hotkey and tray registration, opening the launcher, scanning for applications, opening a result, fetching exchange rates, asking an AI), its log lines (linked to those traces), release-health sessions, and metrics (`hermit.launcher.opens`, `hermit.launcher.open.duration`, `hermit.launcher.visible.duration`, `hermit.launcher.item_opens`, `hermit.launcher.answer_copies`, `hermit.apps.discover.duration`). What you type into the launcher is never sent, nor is text you selected in another app or copied, nor an AI's answer, nor the history of what you open, which Hermit keeps on your computer to rank results. Traces and metrics record only the kind of result opened or answer copied, and how many apps were found; a log line about an app that would not open, or a desktop entry that could not be read, names that app's command or entry. A log line about exchange rates that could not be fetched says why, such as a network error; it never includes a query. About asking an AI, Hermit records the provider, how long it took and the kind of error, if any, never your key, the text, the answer or what the provider said about it. Code records spans and events with [`tracing`](https://docs.rs/tracing); the `hermit-telemetry` crate (`crates/telemetry`) routes them to Sentry, and is the only crate that depends on the Sentry SDK. Metrics go through `hermit_telemetry::metrics`, because `tracing` has no metrics API.
 
 About the machine, Hermit sends the app version, OS and version, and CPU architecture; it does not send the host name or IP address. File paths in log lines and crash reports show the home directory as `~`, so user names are not sent.
 
@@ -216,7 +214,7 @@ crates/
       layering.rs    # Fails when a crate depends on one it may not use
   search/          # What the launcher searches: the catalog of what each source lists, fuzzy ranking, usage history, and the row that shows an item
   selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows). Read by features that work with it
-  ai/              # Asks an AI, through the command line tool of the user's own provider: Claude Code or Codex. Used by features that work with one
+  ai/              # Asks an AI, Claude or OpenAI's, through its API and with the user's own key, which it keeps in the system's password store. Used by features that work with one
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   formatter/       # Formats the text selected in another app, or on the clipboard, and the page that shows the result. JSON so far
   writing/         # Corrects the text selected in another app, or on the clipboard, with AI, and the page that shows the result
@@ -243,7 +241,7 @@ Crates depend downwards only, which `crates/hermit/tests/layering.rs` checks: a 
 
 - **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands, its own and those `formatter` and `writing` offer), gives `hotkey` the saved shortcut and saves the one the user records, tells the launcher what to call right before it opens (`selection` notes which app the user is in), and puts the rows of `search` and `calculator` in the launcher's list.
 - **Features** (`search`, `apps`, `calculator`, `formatter`, `writing`, `hotkey`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` does. Opening one may fail with a reason the launcher shows, or show a page that tells the launcher when to go back or close; a feature that knows its items changed asks `search` to rescan them. `search` uses no feature, and knows no source by name.
-- **Services** (`desktop`, `selection`, `ai`) are used by the features: on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs, and a feature that works with the text selected in another app reads it from `selection`. One that wants something of an AI asks `ai`, which knows the providers and their tools.
+- **Services** (`desktop`, `selection`, `ai`) are used by the features: on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs, and a feature that works with the text selected in another app reads it from `selection`. One that wants something of an AI asks `ai`, which knows the providers and holds the user's keys.
 - **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing

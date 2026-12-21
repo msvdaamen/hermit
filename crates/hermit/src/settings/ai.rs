@@ -1,170 +1,195 @@
-//! The AI settings: who answers, with which model, and what the user wants of
-//! every answer.
-
-use std::path::PathBuf;
+//! The AI settings: who answers, with which key and model, and what the user
+//! wants of every answer.
 
 use gpui_kit::base::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::base::v_flex;
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::*;
 
-use hermit_ai::{Model, Provider};
-use hermit_ui::components::{Select, SelectEvent, SelectOption, TextArea, TextField};
+use hermit_ai::{Error, Model, Provider};
+use hermit_ui::components::{
+    Button, ButtonVariant, Select, SelectEvent, SelectOption, TextArea, TextField,
+};
 
 use super::{setting_column, setting_row};
 use crate::preferences;
 
-/// The id of the option for a provider's own choice of model. No model has it.
-const DEFAULT_MODEL: &str = "";
+/// Whether there is a key for the provider that shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyStatus {
+    /// Not known: the system's password store has not said yet, or did not say.
+    Unknown,
+    Missing,
+    Saved,
+}
 
-/// The AI settings. Each change is kept right away.
+/// The AI settings. Each change is kept right away, except for a key, which the
+/// user saves once it is whole.
 ///
-/// The model and the location are those of the provider that shows, and change
-/// with it.
+/// The key and the model are those of the provider that shows, and change with
+/// it.
 pub(super) struct AiPane {
-    /// The provider that shows: the one Hermit would ask, or the first when it
-    /// has none to ask.
-    shown: Provider,
-    /// Where its tool is, or `None` when it is not there.
-    program: Option<PathBuf>,
-    /// Its models, once its tool has said which there are.
+    key_status: KeyStatus,
+    /// What is wrong with the key, if anything.
+    key_error: Option<SharedString>,
+    /// The provider's models, once it has said which there are.
     models: Vec<Model>,
     provider: Entity<Select>,
+    /// A new key, until it is saved. One that is saved never shows.
+    key: Entity<InputState>,
     model: Entity<Select>,
-    location: Entity<InputState>,
     instructions: Entity<TextareaState>,
-    /// Replaced, and with that stopped, when another provider shows.
-    _reading_models: Task<()>,
-    _subscriptions: [Subscription; 5],
+    /// Asks for the state of the key and the models. Replaced, and with that
+    /// stopped, when either changes.
+    _checking: Task<()>,
+    _subscriptions: [Subscription; 4],
 }
 
 impl AiPane {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = preferences::get(cx).ai().clone();
-        let shown = shown_provider(cx);
-
+        let instructions = preferences::get(cx).ai().instructions().to_owned();
         let provider = cx.new(|cx| Select::new("ai-provider", "Provider", window, cx));
+        let key = TextField::new_secret_state("API key", window, cx);
         let model = cx.new(|cx| Select::new("ai-model", "Model", window, cx));
-        let location = TextField::new_state("", "Location", window, cx);
         let instructions = TextArea::new_state(
-            settings.instructions().to_owned(),
+            instructions,
             "For example: use British spelling.",
             "Instructions",
             window,
             cx,
         );
-
         let subscriptions = [
             cx.subscribe_in(&provider, window, Self::choose_provider),
+            cx.subscribe_in(&key, window, Self::key_event),
             cx.subscribe(&model, Self::choose_model),
-            cx.subscribe_in(&location, window, Self::location_event),
             cx.subscribe(&instructions, Self::instructions_event),
-            // The user may have just installed the tool, or removed it.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() {
-                    this.look_for_program(window, cx);
-                }
-            }),
         ];
         let mut this = Self {
-            shown,
-            program: None,
+            key_status: KeyStatus::Unknown,
+            key_error: None,
             models: Vec::new(),
             provider,
+            key,
             model,
-            location,
             instructions,
-            _reading_models: Task::ready(()),
+            _checking: Task::ready(()),
             _subscriptions: subscriptions,
         };
-        this.show(shown, window, cx);
+        this.show_provider(window, cx);
         this
     }
 
-    /// Shows the settings of `provider`.
-    fn show(&mut self, provider: Provider, window: &mut Window, cx: &mut Context<Self>) {
-        self.shown = provider;
+    /// The provider that shows, which is the one the user chose.
+    fn shown(cx: &App) -> Provider {
+        preferences::get(cx).ai().provider()
+    }
+
+    /// Shows the settings of the chosen provider.
+    fn show_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.provider.update(cx, |select, cx| {
             let options = Provider::ALL
                 .iter()
                 .map(|provider| SelectOption::new(provider.id(), provider.name()))
                 .collect();
-            select.set_options(options, provider.id(), cx);
+            select.set_options(options, Self::shown(cx).id(), cx);
         });
-        let location = preferences::get(cx)
-            .ai()
-            .program(provider)
-            .map(|program| program.display().to_string())
-            .unwrap_or_default();
-        self.location.update(cx, |field, cx| {
-            field.set_value(location, window, cx);
-        });
-        self.program = None;
-        self.models.clear();
-        // Those of the provider that showed must not come in here.
-        self._reading_models = Task::ready(());
-        self.list_models(cx);
-        self.look_for_program(window, cx);
-        cx.notify();
+        // A key that was not saved is for the provider that showed.
+        self.key
+            .update(cx, |field, cx| field.set_value("", window, cx));
+        self.key_error = None;
+        self.set_key_status(KeyStatus::Unknown, window, cx);
+        self.check_key(window, cx);
     }
 
-    /// Looks for the tool of the provider that shows, and when it is somewhere
-    /// new, asks it for its models.
-    fn look_for_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = preferences::get(cx).ai().clone();
-        // Without a choice, the provider follows what is installed.
-        let provider = shown_provider(cx);
-        if provider != self.shown {
-            self.show(provider, window, cx);
-            return;
-        }
-
-        // What Hermit finds by itself, which is used while the field is empty.
-        let mut unset = settings.clone();
-        unset.set_program(provider, None);
-        let found = hermit_ai::program(provider, &unset, cx);
-        let placeholder = match &found {
-            Some(program) => program.display().to_string(),
-            None => "Not found".to_owned(),
+    /// Takes in whether there is a key. The models follow from it.
+    fn set_key_status(&mut self, status: KeyStatus, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_status = status;
+        let placeholder = match status {
+            KeyStatus::Saved => "Saved. Paste another to replace it.",
+            KeyStatus::Unknown | KeyStatus::Missing => "Paste your key",
         };
-        self.location.update(cx, |field, cx| {
+        self.key.update(cx, |field, cx| {
             field.set_placeholder(placeholder, window, cx);
         });
-
-        let program = hermit_ai::program(provider, &settings, cx);
-        if program != self.program {
-            self.program = program;
-            let models = hermit_ai::models(provider, &settings, cx);
-            self._reading_models = cx.spawn(async move |this, cx| {
-                let models = models.await;
-                this.update(cx, |this, cx| {
-                    this.models = models;
-                    this.list_models(cx);
-                })
-                .ok();
-            });
-        }
+        self.models.clear();
+        self.list_models(cx);
         cx.notify();
     }
 
-    /// Lists the models to choose from, with the chosen one among them even
-    /// when the tool does not name it.
+    /// Finds out whether there is a key, and if so, which models it is for,
+    /// which also tells whether the provider accepts it.
+    fn check_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let provider = Self::shown(cx);
+        let has_key = hermit_ai::has_key(provider, cx);
+        self._checking = cx.spawn_in(window, async move |this, cx| {
+            // Fails when the window closed meanwhile.
+            Self::finish_checking(provider, has_key, this, cx)
+                .await
+                .ok();
+        });
+    }
+
+    async fn finish_checking(
+        provider: Provider,
+        has_key: Task<Result<bool, Error>>,
+        this: WeakEntity<Self>,
+        cx: &mut AsyncWindowContext,
+    ) -> Result<()> {
+        let has_key = has_key.await;
+        let models = this.update_in(cx, |this, window, cx| {
+            let status = match has_key {
+                Ok(true) => KeyStatus::Saved,
+                Ok(false) => KeyStatus::Missing,
+                Err(error) => {
+                    this.key_error = Some(error.to_string().into());
+                    KeyStatus::Unknown
+                }
+            };
+            this.set_key_status(status, window, cx);
+            (status == KeyStatus::Saved).then(|| hermit_ai::models(provider, cx))
+        })?;
+        let Some(models) = models else {
+            return Ok(());
+        };
+        let models = models.await;
+        this.update(cx, |this, cx| {
+            match models {
+                Ok(models) => {
+                    this.models = models;
+                    this.list_models(cx);
+                }
+                // Not in the words of the error, which send the user here.
+                Err(Error::KeyRejected(_)) => {
+                    let message = format!("{} did not accept this key.", provider.name());
+                    this.key_error = Some(message.into());
+                }
+                // Such as without a connection, or with a key that may not list
+                // them. The default model may still work.
+                Err(error) => tracing::debug!("the models are not known: {error}"),
+            }
+            cx.notify();
+        })
+    }
+
+    /// Lists the models to choose from: the default one, those the provider
+    /// has, and the chosen one even when the provider does not name it.
     fn list_models(&mut self, cx: &mut Context<Self>) {
+        let provider = Self::shown(cx);
+        let default = provider.default_model();
         let chosen = preferences::get(cx)
             .ai()
-            .model(self.shown)
-            .unwrap_or(DEFAULT_MODEL)
+            .model(provider)
+            .unwrap_or(default.id())
             .to_owned();
-        let default = match self.shown.default_model() {
-            Some(name) => format!("{name} (default)"),
-            None => "Default".to_owned(),
-        };
-        let mut options = vec![SelectOption::new(DEFAULT_MODEL, default)];
+        let mut options = vec![SelectOption::new(
+            default.id().to_owned(),
+            default.name().to_owned(),
+        )];
         options.extend(
             self.models
                 .iter()
                 .map(|model| SelectOption::new(model.id().to_owned(), model.name().to_owned())),
         );
-        if chosen != DEFAULT_MODEL && !self.models.iter().any(|model| model.id() == chosen) {
+        if chosen != default.id() && !self.models.iter().any(|model| model.id() == chosen) {
             options.push(SelectOption::new(chosen.clone(), chosen.clone()));
         }
         self.model
@@ -184,7 +209,7 @@ impl AiPane {
         preferences::update(cx, |preferences| {
             preferences.ai_mut().set_provider(provider)
         });
-        self.show(provider, window, cx);
+        self.show_provider(window, cx);
     }
 
     fn choose_model(
@@ -193,41 +218,69 @@ impl AiPane {
         SelectEvent(id): &SelectEvent,
         cx: &mut Context<Self>,
     ) {
-        let model = (id != DEFAULT_MODEL).then(|| id.to_string());
-        let provider = self.shown;
+        let provider = Self::shown(cx);
+        let model = (id != provider.default_model().id()).then(|| id.to_string());
         preferences::update(cx, |preferences| {
             preferences.ai_mut().set_model(provider, model);
         });
         self.list_models(cx);
     }
 
-    fn location_event(
+    fn key_event(
         &mut self,
-        field: &Entity<InputState>,
+        _: &Entity<InputState>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => {
-                let location = field.read(cx).value().trim().to_owned();
-                let program = (!location.is_empty()).then(|| PathBuf::from(location));
-                let provider = self.shown;
-                if preferences::get(cx).ai().program(provider) != program.as_deref() {
-                    preferences::update(cx, |preferences| {
-                        let settings = preferences.ai_mut();
-                        // Otherwise a wrong location would have Hermit turn to
-                        // another provider, and this page with it.
-                        settings.set_provider(provider);
-                        settings.set_program(provider, program);
-                    });
-                }
-            }
-            // Not on each change: half a path is not wrong yet, and may be
-            // another program, which must not be run for its models.
-            InputEvent::PressEnter { .. } | InputEvent::Blur => self.look_for_program(window, cx),
-            InputEvent::Focus => {}
+            // Its button depends on whether there is something to save.
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => self.save_key(window, cx),
+            InputEvent::Focus | InputEvent::Blur => {}
         }
+    }
+
+    fn save_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.key.read(cx).value();
+        if !key.is_empty() {
+            let saving = hermit_ai::set_key(Self::shown(cx), &key, cx);
+            self.finish_changing_key(saving, window, cx);
+        }
+    }
+
+    fn remove_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let removing = hermit_ai::remove_key(Self::shown(cx), cx);
+        self.finish_changing_key(removing, window, cx);
+    }
+
+    fn finish_changing_key(
+        &mut self,
+        changing: Task<Result<(), Error>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let provider = Self::shown(cx);
+        self.key_error = None;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let changed = changing.await;
+            this.update_in(cx, |this, window, cx| {
+                if Self::shown(cx) != provider {
+                    return;
+                }
+                match changed {
+                    Ok(()) => this.show_provider(window, cx),
+                    Err(error) => {
+                        this.key_error = Some(error.to_string().into());
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        // The change is made even when the user moves on.
+        .detach();
     }
 
     fn instructions_event(
@@ -244,42 +297,51 @@ impl AiPane {
         }
     }
 
-    /// What is wrong with where the tool is, if anything.
-    fn location_error(&self, cx: &App) -> Option<SharedString> {
-        if self.program.is_some() {
-            return None;
-        }
-        let tool = self.shown.tool();
-        Some(match preferences::get(cx).ai().program(self.shown) {
-            Some(_) => format!("{tool} is not at this location.").into(),
-            None => format!("{tool} was not found. Install it, or enter where it is.").into(),
-        })
+    /// The field for the key, with the one thing to do next beside it.
+    fn render_key(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let button = if !self.key.read(cx).value().is_empty() {
+            Button::new("ai-key-save", "Save")
+                .variant(ButtonVariant::Primary)
+                .on_click(cx.listener(|this, _, window, cx| this.save_key(window, cx)))
+        } else if self.key_status == KeyStatus::Saved {
+            Button::new("ai-key-remove", "Remove")
+                .on_click(cx.listener(|this, _, window, cx| this.remove_key(window, cx)))
+        } else {
+            Button::new("ai-key-get", "Get a key…")
+                .on_click(cx.listener(|_, _, _, cx| cx.open_url(Self::shown(cx).keys_url())))
+        };
+        h_flex()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(TextField::new(&self.key)))
+            .child(button)
     }
-}
-
-/// The provider to show: the one Hermit would ask, or the first when it has
-/// none to ask.
-fn shown_provider(cx: &App) -> Provider {
-    hermit_ai::provider_in_use(preferences::get(cx).ai(), cx).unwrap_or(Provider::ALL[0])
 }
 
 impl Render for AiPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tool = self.shown.tool();
+        let name = Self::shown(cx).name();
         v_flex()
             .gap_6()
             .child(setting_row(
                 "ai-provider",
                 "Provider",
-                format!("Hermit asks it through {tool}, on the plan you have."),
+                "Who answers, billed to your account with them.",
                 None,
                 self.provider.clone(),
+                cx,
+            ))
+            .child(setting_column(
+                "ai-key",
+                format!("{name} API key"),
+                "Kept in your system's password store.",
+                self.key_error.clone(),
+                self.render_key(cx),
                 cx,
             ))
             .child(setting_row(
                 "ai-model",
                 "Model",
-                "Smaller models answer faster, but may miss more.",
+                "Hermit's choice comes first. Smaller ones are cheaper, but may miss more.",
                 None,
                 self.model.clone(),
                 cx,
@@ -292,33 +354,23 @@ impl Render for AiPane {
                 TextArea::new(&self.instructions),
                 cx,
             ))
-            .child(setting_column(
-                "ai-location",
-                format!("{tool} location"),
-                "Leave it empty to have Hermit look for it.",
-                self.location_error(cx),
-                TextField::new(&self.location),
-                cx,
-            ))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AnyWindowHandle, App, AppContext as _, TestAppContext, Window};
 
-    use hermit_ai::{Provider, Settings};
+    use hermit_ai::{Provider, REJECTED_KEY, Settings};
     use hermit_desktop::autostart;
 
     use super::super::{self as settings, SettingsWindow};
     use crate::preferences::{self, Preferences};
 
-    /// Opens the AI settings with `saved` as the user's, and the tools of
-    /// `installed` there.
-    fn open(saved: Settings, installed: &[Provider], cx: &mut TestAppContext) -> AnyWindowHandle {
+    /// Opens the AI settings with `saved` as the user's, and a key for each of
+    /// `with_key`.
+    fn open(saved: Settings, with_key: &[Provider], cx: &mut TestAppContext) -> AnyWindowHandle {
         let handle = cx
             .update(|cx| {
                 gpui_kit::init(cx);
@@ -329,7 +381,9 @@ mod tests {
                 autostart::init_for_test(true, false, cx);
                 hermit_hotkey::init_for_test(preferences::get(cx).hotkey(), Vec::new(), cx);
                 hermit_ai::init_for_test(Ok(String::new()), cx);
-                hermit_ai::set_installed_for_test(installed, cx);
+                for &provider in with_key {
+                    hermit_ai::set_key(provider, "sk-saved", cx).detach();
+                }
                 settings::init(cx);
                 settings::show(cx);
                 cx.global::<SettingsWindow>().handle
@@ -381,15 +435,92 @@ mod tests {
         cx.update(|cx| preferences::get(cx).ai().clone())
     }
 
+    fn key(provider: Provider, cx: &mut TestAppContext) -> Option<String> {
+        cx.update(|cx| hermit_ai::key_for_test(provider, cx))
+    }
+
     #[gpui_kit::test]
     fn looking_changes_nothing(cx: &mut TestAppContext) {
         let handle = open(Settings::default(), Provider::ALL, cx);
-        assert!(!is_shown(handle, "ai-location-error", cx));
+        assert!(!is_shown(handle, "ai-key-error", cx));
         // From the sidebar through every control and out again.
-        for _ in 0..6 {
+        for _ in 0..7 {
             press(handle, "tab", cx);
         }
         assert_eq!(saved(cx), Settings::default());
+        assert_eq!(key(Provider::Claude, cx), Some("sk-saved".into()));
+    }
+
+    #[gpui_kit::test]
+    fn a_key_is_saved_replaced_and_removed(cx: &mut TestAppContext) {
+        let handle = open(Settings::default(), &[], cx);
+        assert!(is_shown(handle, "ai-key-get", cx));
+        for _ in 0..2 {
+            press(handle, "tab", cx);
+        }
+        input(handle, "sk-first", cx);
+        // Not before the user says so: half a key is none.
+        assert_eq!(key(Provider::Claude, cx), None);
+        click(handle, "ai-key-save", cx);
+        assert_eq!(key(Provider::Claude, cx), Some("sk-first".into()));
+        assert!(!is_shown(handle, "ai-key-error", cx));
+
+        // The models came with it.
+        click(handle, "ai-model-control", cx);
+        assert!(is_shown(handle, "ai-model-claude-large", cx));
+        press(handle, "escape", cx);
+
+        press(handle, "shift-tab", cx);
+        press(handle, "shift-tab", cx);
+        input(handle, "sk-second", cx);
+        press(handle, "enter", cx);
+        assert_eq!(key(Provider::Claude, cx), Some("sk-second".into()));
+        assert_eq!(key(Provider::OpenAi, cx), None);
+
+        click(handle, "ai-key-remove", cx);
+        assert_eq!(key(Provider::Claude, cx), None);
+        assert!(is_shown(handle, "ai-key-get", cx));
+        // It never was among the settings, which are saved to a file.
+        assert_eq!(saved(cx), Settings::default());
+    }
+
+    #[gpui_kit::test]
+    fn a_key_that_does_not_work_is_mentioned(cx: &mut TestAppContext) {
+        let handle = open(Settings::default(), &[], cx);
+        for _ in 0..2 {
+            press(handle, "tab", cx);
+        }
+        input(handle, "two words", cx);
+        press(handle, "enter", cx);
+        assert!(is_shown(handle, "ai-key-error", cx));
+        assert_eq!(key(Provider::Claude, cx), None);
+
+        press(handle, "secondary-a", cx);
+        input(handle, REJECTED_KEY, cx);
+        press(handle, "enter", cx);
+        assert_eq!(key(Provider::Claude, cx), Some(REJECTED_KEY.into()));
+        assert!(is_shown(handle, "ai-key-error", cx));
+
+        // It says nothing about the other provider.
+        click(handle, "ai-provider-control", cx);
+        click(handle, "ai-provider-openai", cx);
+        assert!(!is_shown(handle, "ai-key-error", cx));
+    }
+
+    #[gpui_kit::test]
+    fn a_key_that_was_not_saved_is_not_for_the_other_provider(cx: &mut TestAppContext) {
+        let handle = open(Settings::default(), &[], cx);
+        for _ in 0..2 {
+            press(handle, "tab", cx);
+        }
+        input(handle, "sk-claude", cx);
+        click(handle, "ai-provider-control", cx);
+        click(handle, "ai-provider-openai", cx);
+        assert_eq!(saved(cx).provider(), Provider::OpenAi);
+        assert!(is_shown(handle, "ai-key-get", cx));
+        for provider in Provider::ALL {
+            assert_eq!(key(*provider, cx), None);
+        }
     }
 
     #[gpui_kit::test]
@@ -401,7 +532,7 @@ mod tests {
 
         click(handle, "ai-provider-control", cx);
         click(handle, "ai-provider-openai", cx);
-        assert_eq!(saved(cx).provider(), Some(Provider::OpenAi));
+        assert_eq!(saved(cx).provider(), Provider::OpenAi);
         click(handle, "ai-model-control", cx);
         assert!(!is_shown(handle, "ai-model-claude-large", cx));
         click(handle, "ai-model-openai-small", cx);
@@ -418,7 +549,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_model_the_tool_does_not_name_stays_listed(cx: &mut TestAppContext) {
+    fn a_model_the_provider_does_not_name_stays_listed(cx: &mut TestAppContext) {
         let mut settings = Settings::default();
         settings.set_model(Provider::Claude, Some("claude-old".into()));
         let handle = open(settings, Provider::ALL, cx);
@@ -431,60 +562,9 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn without_a_choice_the_installed_provider_shows(cx: &mut TestAppContext) {
-        let handle = open(Settings::default(), &[Provider::OpenAi], cx);
-        assert!(!is_shown(handle, "ai-location-error", cx));
-        click(handle, "ai-provider-control", cx);
-        cx.update_window(handle, |_, window, _| {
-            assert_eq!(window.find("ai-provider-openai").selected(), Some(true));
-        })
-        .unwrap();
-        assert_eq!(saved(cx), Settings::default());
-    }
-
-    #[gpui_kit::test]
-    fn a_missing_tool_is_mentioned(cx: &mut TestAppContext) {
-        let handle = open(Settings::default(), &[], cx);
-        assert!(is_shown(handle, "ai-location-error", cx));
-    }
-
-    #[gpui_kit::test]
-    fn a_wrong_location_is_kept_and_mentioned_once_it_is_entered(cx: &mut TestAppContext) {
-        let handle = open(Settings::default(), Provider::ALL, cx);
-        for _ in 0..4 {
-            press(handle, "tab", cx);
-        }
-        input(handle, "/opt/claude", cx);
-        assert_eq!(
-            saved(cx).program(Provider::Claude),
-            Some(Path::new("/opt/claude"))
-        );
-        assert!(!is_shown(handle, "ai-location-error", cx));
-
-        // The page stays with Claude, though OpenAI's tool is there.
-        press(handle, "tab", cx);
-        assert!(is_shown(handle, "ai-location-error", cx));
-        press(handle, "shift-tab", cx);
-        input(handle, "-code", cx);
-        press(handle, "enter", cx);
-        assert!(is_shown(handle, "ai-location-error", cx));
-        assert_eq!(saved(cx).provider(), Some(Provider::Claude));
-
-        // Each provider has its own.
-        click(handle, "ai-provider-control", cx);
-        click(handle, "ai-provider-openai", cx);
-        assert!(!is_shown(handle, "ai-location-error", cx));
-        assert_eq!(saved(cx).program(Provider::OpenAi), None);
-        assert_eq!(
-            saved(cx).program(Provider::Claude),
-            Some(Path::new("/opt/claude-code"))
-        );
-    }
-
-    #[gpui_kit::test]
     fn instructions_are_kept_and_tab_leaves_them(cx: &mut TestAppContext) {
         let handle = open(Settings::default(), Provider::ALL, cx);
-        for _ in 0..3 {
+        for _ in 0..5 {
             press(handle, "tab", cx);
         }
         input(handle, "Use British spelling.", cx);

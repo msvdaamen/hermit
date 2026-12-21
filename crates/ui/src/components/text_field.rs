@@ -43,7 +43,7 @@ fn frame(is_focused: bool, cx: &App) -> Div {
 
 /// A field for one line of text, as wide as it can be.
 ///
-/// The owner keeps the `Entity<InputState>`, made by [`TextField::new_state`],
+/// The owner keeps the `Entity<InputState>`, made by [`TextField::new_secret_state`],
 /// and hears of changes through its `InputEvent`s.
 #[derive(IntoElement)]
 pub struct TextField {
@@ -57,20 +57,20 @@ impl TextField {
         }
     }
 
-    /// The state of a field that holds `value`, named `label` for assistive
-    /// technology.
-    pub fn new_state(
-        value: impl Into<SharedString>,
+    /// The state of an empty field for a secret, such as a password: what is
+    /// typed shows as dots, and cannot be copied. It is named `label` for
+    /// assistive technology.
+    pub fn new_secret_state(
         label: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<InputState> {
         let style = editor_style(cx);
         cx.new(|cx| {
-            let mut state = InputState::new(window, cx).default_value(value);
+            let mut state = InputState::new(window, cx).masked(true);
             state.set_editor_style(style);
             state.set_accessibility(
-                InputAccessibility::new(Some(Role::TextInput)).with_label(Some(label.into())),
+                InputAccessibility::new(Some(Role::PasswordInput)).with_label(Some(label.into())),
             );
             state
         })
