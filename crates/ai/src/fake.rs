@@ -23,6 +23,7 @@ impl Global for FakeAi {}
 struct State {
     /// `None` answers with the text it was given.
     answer: Option<Result<String, ErrorKind>>,
+    error_detail: Option<String>,
     delay: Duration,
     questions: Vec<Question>,
     models: BTreeMap<Provider, Result<Vec<Model>, ErrorKind>>,
@@ -39,6 +40,7 @@ struct State {
 pub fn init_for_test(cx: &mut App) -> FakeAi {
     let state = State {
         answer: None,
+        error_detail: None,
         delay: Duration::ZERO,
         questions: Vec::new(),
         models: BTreeMap::new(),
@@ -67,6 +69,12 @@ impl FakeAi {
     /// Answers every question with this from now on.
     pub fn set_answer(&self, answer: Result<&str, ErrorKind>) {
         self.state().answer = Some(answer.map(str::to_owned));
+    }
+
+    /// Has the errors it answers with come with this as their
+    /// [`detail`](Error::detail).
+    pub fn set_error_detail(&self, detail: &str) {
+        self.state().error_detail = Some(detail.to_owned());
     }
 
     /// Takes this long to answer. Tests pass the time with
@@ -126,10 +134,15 @@ impl FakeAi {
         if !delay.is_zero() {
             self.executor.timer(delay).await;
         }
-        let answer = self.state().answer.clone();
-        answer
-            .unwrap_or(Ok(text))
-            .map_err(|kind| Error::new(provider, kind))
+        let state = self.state();
+        let answer = state.answer.clone().unwrap_or(Ok(text));
+        answer.map_err(|kind| {
+            let error = Error::new(provider, kind);
+            match &state.error_detail {
+                Some(detail) => error.with_detail(detail),
+                None => error,
+            }
+        })
     }
 
     pub(crate) fn models(&self, provider: Provider) -> Result<Vec<Model>, Error> {
@@ -226,9 +239,13 @@ mod tests {
         ai.set_answer(Err(ErrorKind::Busy));
         let error = cx.update(|cx| ask("Fix.", "Text", cx)).await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Busy);
+        assert_eq!(error.detail(), None);
+        ai.set_error_detail("Try later.");
+        let error = cx.update(|cx| ask("Fix.", "Text", cx)).await.unwrap_err();
+        assert_eq!(error.detail(), Some("Try later."));
 
         let texts: Vec<_> = ai.questions().iter().map(|q| q.text().to_owned()).collect();
-        assert_eq!(texts, ["Same", "Text", "Text"]);
+        assert_eq!(texts, ["Same", "Text", "Text", "Text"]);
     }
 
     #[gpui_kit::test]

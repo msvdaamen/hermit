@@ -111,6 +111,9 @@ fn main() {
             termination::quit_on_signal(cx);
 
             let _startup = tracing::info_span!("startup").entered();
+            // Whose notifications the system shows. Windows shows none without
+            // it, and wants it before the first window opens.
+            cx.set_app_identity(hermit_base::APP_ID, "Hermit");
             init(cx);
             preferences::init(preferences, preferences_file, cx);
             let subscription = preferences::observe(cx, move |cx| {

@@ -805,15 +805,16 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use gpui_kit::assets::IconName;
-    use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+    use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
     use gpui_kit::{
-        AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
-        Global, InteractiveElement as _, IntoElement, Render, Role, TestAppContext,
-        VisualTestContext, Window, WindowBounds, WindowOptions, div, px, size,
+        AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, Entity,
+        EventEmitter, FocusHandle, Global, InteractiveElement as _, IntoElement, Render, Role,
+        TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, div, px, size,
     };
 
     use hermit_calculator::Rates;
     use hermit_search::{COMMAND, Catalog, Command, ItemId, Page, PageEvent, SearchItem, usage};
+    use hermit_selection::{Reading, replaced_for_test};
 
     use super::{INTERRUPTED_SEARCH_LIFETIME, LauncherView, LauncherWindow, Trigger};
     use crate::commands::OPEN_SETTINGS;
@@ -1283,6 +1284,67 @@ mod tests {
         let handle = open_history(cx);
         ask(cx, PageEvent::Close);
         assert!(act(cx, handle, |_, _| ()).is_err());
+    }
+
+    #[gpui_kit::test]
+    fn the_writing_command_replaces_the_text_once_the_launcher_closed(cx: &mut TestAppContext) {
+        let command = SearchItem::from_command(hermit_writing::FIX_SPELLING_AND_GRAMMAR);
+        let handle = open_launcher_with(cx, Catalog::with_items(vec![Arc::new(command)]));
+        let ai = cx.update(|cx| {
+            hermit_selection::init_for_test(Reading::Text("teh".into()), cx);
+            hermit_ai::init_for_test(cx)
+        });
+        ai.set_answer(Ok("the"));
+
+        // Escape goes back, and the Enter that runs the command does no more
+        // than that while it is held.
+        for leaves in [true, false] {
+            act(cx, handle, |window, cx| window.key_down("enter", false, cx)).unwrap();
+            act(cx, handle, |window, cx| window.key_down("enter", true, cx)).unwrap();
+            cx.update_window(handle, |_, window, _| {
+                let title = window.find("page-title");
+                assert_eq!(title.label(), Some("Fix Spelling and Grammar"));
+            })
+            .unwrap();
+            if leaves {
+                act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+                cx.update_window(handle, |_, window, _| {
+                    assert_eq!(rows(window), ["Fix Spelling and Grammar"]);
+                })
+                .unwrap();
+            }
+        }
+        assert!(cx.update(|cx| replaced_for_test(cx)).is_empty());
+        assert!(cx.read_from_clipboard().is_none());
+
+        // Nor does the launcher close while the next one is held: it would
+        // type line breaks in the app the text is in.
+        act(cx, handle, |window, cx| window.key_up("enter", cx)).unwrap();
+        act(cx, handle, |window, cx| window.key_down("enter", false, cx)).unwrap();
+        act(cx, handle, |window, cx| window.key_down("enter", true, cx)).unwrap();
+        assert!(cx.update(|cx| replaced_for_test(cx)).is_empty());
+        assert!(act(cx, handle, |window, cx| window.key_up("enter", cx)).is_err());
+        assert_eq!(cx.update(|cx| replaced_for_test(cx)), ["the"]);
+    }
+
+    #[gpui_kit::test]
+    fn the_writing_command_sends_nothing_from_the_clipboard_unasked(cx: &mut TestAppContext) {
+        let command = SearchItem::from_command(hermit_writing::FIX_SPELLING_AND_GRAMMAR);
+        let handle = open_launcher_with(cx, Catalog::with_items(vec![Arc::new(command)]));
+        let ai = cx.update(|cx| {
+            hermit_selection::init_for_test(Reading::Nothing, cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("hunter2".into()));
+            hermit_ai::init_for_test(cx)
+        });
+        act(cx, handle, |window, cx| window.key_down("enter", false, cx)).unwrap();
+        act(cx, handle, |window, cx| window.key_down("enter", true, cx)).unwrap();
+        act(cx, handle, |window, cx| window.key_up("enter", cx)).unwrap();
+        act(cx, handle, |window, cx| window.press("escape", cx)).unwrap();
+        cx.update_window(handle, |_, window, _| {
+            assert_eq!(rows(window), ["Fix Spelling and Grammar"]);
+        })
+        .unwrap();
+        assert!(ai.questions().is_empty());
     }
 
     #[gpui_kit::test]

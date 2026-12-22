@@ -17,6 +17,7 @@ hermit-search.workspace = true
 hermit-selection.workspace = true
 hermit-telemetry.workspace = true
 hermit-ui.workspace = true
+hermit-writing.workspace = true
 
 anyhow.workspace = true
 dirs.workspace = true
@@ -38,4 +39,5 @@ hermit-calculator = { workspace = true, features = ["test-support"] }
 hermit-desktop = { workspace = true, features = ["test-support"] }
 hermit-hotkey = { workspace = true, features = ["test-support"] }
 hermit-search = { workspace = true, features = ["test-support"] }
+hermit-selection = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }

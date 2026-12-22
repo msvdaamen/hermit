@@ -97,6 +97,15 @@ Beside applications, the launcher lists Hermit's own commands. **Hermit Settings
 
 **Format JSON** formats the JSON you have selected in another app, shows it and copies the result: select some, open Hermit and run the command. `Escape` goes back to the search. With nothing selected, it takes the text on the clipboard instead, and also when the selected text does not start like JSON (`{` or `[`) and the text on the clipboard does: on Wayland, text usually stays selected long after you are done with it. When the text has a mistake, Hermit says where, and leaves the clipboard alone. Only the space between values changes, so long numbers, the order of keys and repeated keys stay as they were. On macOS, Hermit needs your permission to read text in other apps (System Settings → Privacy & Security → Accessibility); without it, the command still works with the clipboard.
 
+**Fix Spelling and Grammar** has an AI correct the text you have selected in another app: select some, open Hermit and run the command. It shows the corrected text, and `Enter` closes Hermit and puts it in place of what you selected; until then nothing changes, and `Escape` leaves everything as it was. **Copy** (`Ctrl+Shift+C`, `Cmd+Shift+C` on macOS) copies the corrected text instead. Only mistakes are corrected: the language, wording and formatting stay as they were.
+
+It sends the selected text to the AI provider you chose, Claude or OpenAI, as soon as you run the command, with your own API key, so the provider bills you for it; it does not send more than 10,000 characters at once. With nothing selected, it takes the text on the clipboard instead. It shows you that text first, as it may be a password you copied earlier, and sends it only when you press `Enter`; `Enter` then copies the result.
+
+- **Your clipboard:** the text is pasted for you, which takes the clipboard for a moment, and then what you had copied comes back, files and images included. Hermit leaves the clipboard empty when it cannot put it back whole, or when a password manager marked it as secret: the password would otherwise stay there for good.
+- **Linux:** the desktop asks whether Hermit may control the keyboard, which it needs to paste; KDE and GNOME have this. Let it remember that, and it does not ask again. From the first text you replace until Hermit quits, the desktop shows that Hermit may do this, such as with an icon in KDE's system tray; when you end it there, Hermit asks the desktop again the next time. On GNOME, also allow access to the clipboard: without it, the corrected text stays there. What you had copied before the first text you replace is not put back on GNOME. A selection often outlives its use on Wayland, so check in the page that it is the text you mean.
+- **macOS:** Hermit needs the same permission as for Format JSON.
+- When the text cannot be replaced, a notification says so, and that the corrected text is on the clipboard, for you to paste. macOS asks first whether Hermit may show notifications.
+
 ### Tray icon
 
 While Hermit runs, its icon sits in the system tray (the notification area, next to apps like Steam). Left-click it to open the launcher; right-click it for **Open Hermit**, **Settings…** and **Quit**. On Linux the tray needs a StatusNotifierItem host: KDE Plasma has one built in, while GNOME needs the AppIndicator extension.
@@ -195,15 +204,16 @@ crates/
     tests/
       layering.rs    # Fails when a crate depends on one it may not use
   search/          # What the launcher searches: the catalog of what each source lists, fuzzy ranking, usage history, and the row that shows an item
-  ai/              # Asks Claude or OpenAI to work on a text, with the user's own API key, which it keeps in the system's password store. For features to build on; none does yet
+  ai/              # Asks Claude or OpenAI to work on a text, with the user's own API key, which it keeps in the system's password store. For features to build on
   selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows). Read, and replaced by pasting, for features that work with it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   formatter/       # Formats the text selected in another app, or on the clipboard, and the page that shows the result. JSON so far
+  writing/         # Has the user's AI correct the text selected in another app, or on the clipboard, and the page that shows the result and puts it in place
   apps/            # Installed apps, found, opened and listed in the launcher: .desktop (Linux), .app (macOS), Start menu (Windows)
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
   desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry and connection to the portal (Linux)
   icons/           # Icons drawn sharp at the size they are shown at: image files per size, and the app icons only macOS and Windows can draw
-  ui/              # Hermit's look: theme, shared controls (search field, text fields, dropdown, section header, buttons, link, switch, keycaps, scrollbar, title bar) and embedded icons
+  ui/              # Hermit's look: theme, shared controls (search field, text fields, dropdown, section header, buttons, link, switch, keycaps, scrollbar, title bar, and a page's text, message and status line) and embedded icons
   telemetry/       # tracing subscriber and Sentry
   base/            # Shared by every crate: the app id, the version, Hermit's files, and paths safe to log
 tools/
@@ -220,8 +230,8 @@ packaging/
 
 Crates depend downwards only, which `crates/hermit/tests/layering.rs` checks: a crate that depends on one it may not use fails the tests, and so does a new crate until that file says which of these it is.
 
-- **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands, its own and the one `formatter` offers), gives `hotkey` the saved shortcut and saves the one the user records, tells the launcher what to call right before it opens (`selection` notes which app the user is in), and puts the rows of `search` and `calculator` in the launcher's list.
-- **Features** (`search`, `apps`, `calculator`, `formatter`, `hotkey`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` does. Opening one may fail with a reason the launcher shows, or show a page that tells the launcher when to go back or close; a feature that knows its items changed asks `search` to rescan them. `search` uses no feature, and knows no source by name.
+- **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands, its own and the ones `formatter` and `writing` offer), gives `hotkey` the saved shortcut and saves the one the user records, tells the launcher what to call right before it opens (`selection` notes which app the user is in), and puts the rows of `search` and `calculator` in the launcher's list.
+- **Features** (`search`, `apps`, `calculator`, `formatter`, `hotkey`, `writing`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` does. Opening one may fail with a reason the launcher shows, or show a page that tells the launcher when to go back or close; a feature that knows its items changed asks `search` to rescan them. `search` uses no feature, and knows no source by name.
 - **Services** (`ai`, `desktop`, `selection`) are used by the features: on Linux `hotkey` and `selection` reach the portal through `desktop`, which names Hermit to it by the entry it installs, a feature that works with the text selected in another app reads and replaces it through `selection`, and one that has an AI work on a text asks `ai`, which the app gives the user's choice of AI.
 - **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
