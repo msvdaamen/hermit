@@ -71,6 +71,9 @@ pub struct Theme {
     /// A group of related content lifted off a window, such as setup's
     /// choices: a faint fill inside a hairline border.
     pub card: Hsla,
+    /// Behind a list that opens over a window, such as a dropdown's. Opaque,
+    /// so nothing under it shows through.
+    pub popover: Hsla,
     /// The typeface of code and data, such as JSON, whose characters line up.
     pub mono_font_family: SharedString,
     /// The radius of a button, a field or a keycap: one tier below a row's,
@@ -134,6 +137,7 @@ impl Default for Theme {
             accent_subtle: hsla(257. / 360., 0.82, 0.68, 0.16),
             accent_glow: hsla(257. / 360., 0.9, 0.62, 0.6),
             card: hsla(0., 0., 1., 0.04),
+            popover: hsla(0., 0., 0.13, 1.),
             mono_font_family: TypographyTokens::default().mono,
             control_radius: rems(0.375),
             card_radius: rems(0.75),

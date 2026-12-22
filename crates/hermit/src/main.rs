@@ -119,6 +119,7 @@ fn main() {
             cx.set_global(TelemetryPreference {
                 _subscription: subscription,
             });
+            preferences::apply_ai_settings(cx);
             theme::init(cx);
             // In the order the launcher lists their sections.
             hermit_search::init([hermit_apps::source(), commands::source()], cx);
