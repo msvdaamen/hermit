@@ -25,6 +25,7 @@ codegen-units = 1
 [workspace.dependencies]
 # Hermit's own crates. `crates/hermit` is the app that puts them together;
 # README.md says what each is for.
+hermit-ai = { path = "crates/ai" }
 hermit-apps = { path = "crates/apps" }
 hermit-base = { path = "crates/base" }
 hermit-calculator = { path = "crates/calculator" }

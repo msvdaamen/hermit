@@ -93,7 +93,7 @@ Arithmetic and conversions are worked out by [fend](https://github.com/printfn/f
 
 ### Commands
 
-Beside applications, the launcher lists Hermit's own commands. **Hermit Settings** (found by typing "settings" or "preferences") opens Hermit's settings window; the tray menu opens it too. Its one setting so far turns [telemetry](#telemetry) off. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
+Beside applications, the launcher lists Hermit's own commands. **Hermit Settings** (found by typing "settings" or "preferences") opens Hermit's settings window; the tray menu opens it too. It has the hotkey and start at login under **General**, [the AI](#ai) under **AI**, and turns [telemetry](#telemetry) off under **Telemetry**. Close it with `Ctrl+W` (`Cmd+W` on macOS); on desktops that leave window decorations to the app, such as GNOME, Hermit draws its own title bar with a close button.
 
 **Format JSON** formats the JSON you have selected in another app, shows it and copies the result: select some, open Hermit and run the command. `Escape` goes back to the search. With nothing selected, it takes the text on the clipboard instead, and also when the selected text does not start like JSON (`{` or `[`) and the text on the clipboard does: on Wayland, text usually stays selected long after you are done with it. When the text has a mistake, Hermit says where, and leaves the clipboard alone. Only the space between values changes, so long numbers, the order of keys and repeated keys stay as they were. On macOS, Hermit needs your permission to read text in other apps (System Settings → Privacy & Security → Accessibility); without it, the command still works with the clipboard.
 
@@ -111,6 +111,17 @@ magick /tmp/hermit-{16,24,32,48,64,128,256}.png packaging/windows/hermit.ico
 ```
 
 Only one Hermit runs at a time: starting it again while it is running just exits. A development (debug) build on Linux instead stops the running Hermit and takes its place, so `cargo run` always runs the code you just built. It stops only a process whose executable is also named `hermit`, so a stale process id in the lock file never ends an unrelated program. On Linux and macOS, Hermit quits cleanly on `SIGTERM` and `Ctrl+C` (`SIGINT`), flushing its telemetry first.
+
+### AI
+
+Hermit can have Claude or OpenAI work on a text for you, with your own API key. Whatever you have the AI work on goes to the provider you chose, which bills your account there. Set it up in Hermit Settings → AI:
+
+- **Provider:** Claude, unless you choose OpenAI. Each keeps its own API key and model, so you can switch back and forth.
+- **API key:** Hermit keeps it in your system's password store and nowhere else: the Secret Service on Linux (GNOME Keyring, KWallet), the Keychain on macOS, the Credential Manager on Windows. It is not in `settings.json`, and is never shown again; you can replace or remove it. Without a password store, the AI does not work. Your system may ask you to unlock the store, or to let Hermit use the key, when you open these settings or have the AI work on something, never when Hermit starts. Hermit lists the provider's models with a key you just saved, so you know right away when it does not work.
+- **Model:** the default is Hermit's choice, which moves on to newer models with new versions of Hermit. A model you choose yourself stays.
+- **Instructions:** your own words, such as "Use British spelling", added to what every AI command already asks.
+
+All but the key is saved as `ai` in `settings.json`, once you change something.
 
 ### Telemetry
 
@@ -192,7 +203,7 @@ crates/
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
   desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry and connection to the portal (Linux)
   icons/           # Icons drawn sharp at the size they are shown at: image files per size, and the app icons only macOS and Windows can draw
-  ui/              # Hermit's look: theme, shared controls (search field, section header, buttons, switch, keycaps, scrollbar, title bar) and embedded icons
+  ui/              # Hermit's look: theme, shared controls (search field, text fields, dropdown, section header, buttons, link, switch, keycaps, scrollbar, title bar) and embedded icons
   telemetry/       # tracing subscriber and Sentry
   base/            # Shared by every crate: the app id, the version, Hermit's files, and paths safe to log
 tools/

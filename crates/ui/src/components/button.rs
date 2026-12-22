@@ -27,6 +27,7 @@ pub struct Button {
     id: ElementId,
     label: SharedString,
     variant: ButtonVariant,
+    disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
 }
@@ -37,6 +38,7 @@ impl Button {
             id: id.into(),
             label: label.into(),
             variant: ButtonVariant::default(),
+            disabled: false,
             focus_handle: None,
             on_click: None,
         }
@@ -44,6 +46,13 @@ impl Button {
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// Whether the button can not be used now, such as while it still works on
+    /// the last click.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
 
@@ -77,6 +86,8 @@ impl RenderOnce for Button {
         let focus_ring = theme.focus_ring_around();
 
         BaseButton::new(self.id)
+            .disabled(self.disabled)
+            .styles(|styles| styles.disabled(|style| style.opacity(0.5)))
             .flex_shrink_0()
             .h(rems(2.))
             .px_3()

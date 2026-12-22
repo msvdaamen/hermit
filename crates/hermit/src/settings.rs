@@ -1,16 +1,22 @@
 //! The settings window, opened by the launcher's "Hermit Settings" command.
 //! An ordinary window, unlike the launcher: it stays open until it is closed.
 
-use gpui_kit::base::{Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
+mod ai;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::base::{ElementExt as _, Scrollbar, Tab, Tabs, TestSupportExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use hermit_desktop::autostart;
 use hermit_hotkey::HotkeyField;
-use hermit_ui::components::{Switch, TitleBar};
+use hermit_ui::components::{Switch, TitleBar, styled_scrollbar};
 use hermit_ui::theme::ActiveTheme;
 
 use crate::preferences;
+use ai::AiSettings;
 
 actions!(
     settings,
@@ -109,16 +115,18 @@ fn window_options(cx: &App) -> WindowOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Subject {
     General,
+    Ai,
     Telemetry,
 }
 
 impl Subject {
     /// In sidebar order.
-    const ALL: [Self; 2] = [Self::General, Self::Telemetry];
+    const ALL: [Self; 3] = [Self::General, Self::Ai, Self::Telemetry];
 
     fn title(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::Ai => "AI",
             Self::Telemetry => "Telemetry",
         }
     }
@@ -126,6 +134,7 @@ impl Subject {
     fn id(self) -> &'static str {
         match self {
             Self::General => "general",
+            Self::Ai => "ai",
             Self::Telemetry => "telemetry",
         }
     }
@@ -161,6 +170,9 @@ struct SettingsView {
     subject: Subject,
     hotkey: Entity<HotkeyField>,
     start_at_login: StartAtLogin,
+    ai: Entity<AiSettings>,
+    /// How far the subject is scrolled.
+    scroll: ScrollHandle,
     _subscriptions: [Subscription; 2],
 }
 
@@ -181,11 +193,14 @@ impl SettingsView {
                 cx.notify();
             }
         });
+        let scroll = ScrollHandle::new();
         Self {
             focus_handle,
             subject: Subject::General,
             hotkey: cx.new(|cx| HotkeyField::new(window, cx)),
             start_at_login: StartAtLogin::read(cx),
+            ai: cx.new(|cx| AiSettings::new(scroll.clone(), window, cx)),
+            scroll,
             _subscriptions: [preferences, activation],
         }
     }
@@ -208,6 +223,10 @@ impl SettingsView {
     fn select(&mut self, subject: Subject, cx: &mut Context<Self>) {
         if self.subject != subject {
             self.subject = subject;
+            self.scroll.set_offset(Point::default());
+            if subject == Subject::Ai {
+                self.ai.update(cx, |ai, cx| ai.show(cx));
+            }
             cx.notify();
         }
     }
@@ -266,17 +285,17 @@ impl SettingsView {
     fn render_subject(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.subject {
             Subject::General => self.render_general(cx).into_any_element(),
+            Subject::Ai => self.ai.clone().into_any_element(),
             Subject::Telemetry => self.render_telemetry(cx).into_any_element(),
         };
         let foreground = cx.theme().foreground;
-        v_flex()
+        let panel = v_flex()
             .id("subject")
             .role(Role::TabPanel)
             .aria_label(self.subject.title())
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .gap_4()
             .px_6()
             .py_5()
@@ -288,7 +307,20 @@ impl SettingsView {
                     .child(self.subject.title()),
             )
             .child(content)
-            .test_support()
+            .test_support();
+        let scrollbar = Scrollbar::vertical(&self.scroll).viewport_from_layout();
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(panel)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(styled_scrollbar(scrollbar, cx)),
+            )
     }
 
     fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -340,38 +372,129 @@ impl SettingsView {
 }
 
 /// A setting: its label and description, with `error` below them when the
-/// last change failed, and its control at the trailing edge. `id` names the
-/// setting, and its error `<id>-error`.
+/// last change failed, and its control at the trailing edge, or below them
+/// where the window is too narrow for both. `id` names the setting, and its
+/// error `<id>-error`.
 fn setting_row(
     id: &'static str,
     label: &'static str,
-    description: &'static str,
+    description: impl Into<SharedString>,
     error: Option<SharedString>,
     control: impl IntoElement,
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
     h_flex()
-        .gap_4()
+        .flex_wrap()
+        .gap_x_4()
+        .gap_y_2()
         .child(
             v_flex()
                 .flex_1()
-                .min_w_0()
+                .min_w(rems(10.))
                 .gap_0p5()
                 .text_sm()
                 .child(div().text_color(theme.foreground).child(label))
-                .child(div().text_color(theme.muted_foreground).child(description))
+                .child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(description.into()),
+                )
                 .when_some(error, |text, error| {
-                    text.child(
-                        div()
-                            .id(SharedString::from(format!("{id}-error")))
-                            .text_color(theme.danger_foreground)
-                            .child(error)
-                            .test_support(),
-                    )
+                    text.child(error_text(format!("{id}-error"), error, cx))
                 }),
         )
         .child(control)
+}
+
+/// Says that something went wrong, below the setting it is about.
+fn error_text(id: impl Into<SharedString>, error: SharedString, cx: &App) -> impl IntoElement {
+    div()
+        .id(id.into())
+        .role(Role::Alert)
+        .aria_label(error.clone())
+        .text_sm()
+        .text_color(cx.theme().danger_foreground)
+        .child(error)
+        .test_support()
+}
+
+/// Scrolls `child` into view when the user moves to something in it with the
+/// keyboard, which would otherwise go on out of sight. Not on a click: what
+/// is clicked is in view, and must not move away under the pointer.
+#[derive(IntoElement)]
+struct Revealed {
+    id: &'static str,
+    scroll: ScrollHandle,
+    child: AnyElement,
+}
+
+impl Revealed {
+    fn new(id: &'static str, scroll: &ScrollHandle, child: impl IntoElement) -> Self {
+        Self {
+            id,
+            scroll: scroll.clone(),
+            child: child.into_any_element(),
+        }
+    }
+}
+
+/// Where a [`Revealed`] is, and whether focus is in it.
+struct RevealedState {
+    focus_handle: FocusHandle,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    _focus: Subscription,
+}
+
+impl RenderOnce for Revealed {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { id, scroll, child } = self;
+        let state = window.use_keyed_state(id, cx, |window, cx| {
+            let focus_handle = cx.focus_handle();
+            let bounds = Rc::new(Cell::new(Bounds::default()));
+            let focus = cx.on_focus_in(&focus_handle, window, {
+                let bounds = bounds.clone();
+                move |_, window, _| {
+                    if window.last_input_was_keyboard() {
+                        // Clear of the edge, where a focus ring would be cut.
+                        let margin = rems(0.5).to_pixels(window.rem_size());
+                        reveal(bounds.get(), margin, &scroll);
+                        window.refresh();
+                    }
+                }
+            });
+            RevealedState {
+                focus_handle,
+                bounds,
+                _focus: focus,
+            }
+        });
+        let state = state.read(cx);
+        let bounds = state.bounds.clone();
+        div()
+            .relative()
+            .track_focus(&state.focus_handle)
+            .child(child)
+            .on_prepaint(move |resolved, _, _| bounds.set(resolved))
+    }
+}
+
+/// Scrolls as little as it takes to have all of `bounds` in view, or its top
+/// when it is taller than the view.
+fn reveal(bounds: Bounds<Pixels>, margin: Pixels, scroll: &ScrollHandle) {
+    let view = scroll.bounds();
+    let above = view.top() + margin - bounds.top();
+    let below = bounds.bottom() + margin - view.bottom();
+    let mut offset = scroll.offset();
+    if above > Pixels::ZERO || bounds.size.height + margin * 2. > view.size.height {
+        offset.y += above;
+    } else if below > Pixels::ZERO {
+        offset.y -= below;
+    } else {
+        return;
+    }
+    offset.y = offset.y.clamp(-scroll.max_offset().y, Pixels::ZERO);
+    scroll.set_offset(offset);
 }
 
 impl Render for SettingsView {
@@ -415,7 +538,7 @@ mod tests {
     }
 
     /// Opens the settings window, with preferences and start at login kept in memory.
-    fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
+    pub(super) fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
         open_with(&[], false, cx)
     }
 
@@ -430,6 +553,7 @@ mod tests {
             gpui_kit::init(cx);
             hermit_ui::theme::init(cx);
             preferences::init(Preferences::default(), None, cx);
+            preferences::apply_ai_settings(cx);
             autostart::init_for_test(true, autostart_fails, cx);
             let taken = taken.iter().map(|text| text.parse().unwrap()).collect();
             hotkey::init_for_test(preferences::get(cx).hotkey(), taken, cx);
@@ -448,7 +572,7 @@ mod tests {
         assert_eq!(open_count(cx), 1);
     }
 
-    fn click(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) {
+    pub(super) fn click(handle: AnyWindowHandle, id: &'static str, cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click(id, cx);
@@ -456,7 +580,7 @@ mod tests {
         .unwrap();
     }
 
-    fn press(handle: AnyWindowHandle, key: &str, cx: &mut TestAppContext) {
+    pub(super) fn press(handle: AnyWindowHandle, key: &str, cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.press(key, cx);

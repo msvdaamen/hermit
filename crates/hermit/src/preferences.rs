@@ -7,14 +7,18 @@
 //! [`observe`].
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use gpui_kit::{App, BorrowAppContext as _, Global, Subscription};
+use gpui_kit::{App, BorrowAppContext as _, Global, Subscription, Task};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use hermit_base::storage::{self, Saver};
 use hermit_hotkey::Shortcut;
 
 const FILE_NAME: &str = "settings.json";
+
+/// How long the user has to stop typing for [`update_while_typing`] to save.
+const TYPING_PAUSE: Duration = Duration::from_millis(500);
 
 /// What the user chose. A missing file or field means the default.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +35,10 @@ pub struct Preferences {
     /// Whether the user has been through setup, which opens on the first
     /// start until they have.
     onboarded: bool,
+    /// Which AI to ask, and the user's own instructions for it. Never the API
+    /// key: that is in the system's password store.
+    #[serde(deserialize_with = "ai_or_default", skip_serializing_if = "is_default")]
+    ai: hermit_ai::Settings,
 }
 
 impl Default for Preferences {
@@ -39,6 +47,7 @@ impl Default for Preferences {
             telemetry: true,
             hotkey: None,
             onboarded: false,
+            ai: hermit_ai::Settings::default(),
         }
     }
 }
@@ -69,6 +78,15 @@ impl Preferences {
 
     pub fn set_onboarded(&mut self, onboarded: bool) {
         self.onboarded = onboarded;
+    }
+
+    /// Which AI to ask, and the user's own instructions for it.
+    pub fn ai(&self) -> &hermit_ai::Settings {
+        &self.ai
+    }
+
+    pub fn ai_mut(&mut self) -> &mut hermit_ai::Settings {
+        &mut self.ai
     }
 
     /// What to use when the file is there but cannot be read: the defaults,
@@ -104,6 +122,25 @@ fn hotkey_or_default<'de, D: Deserializer<'de>>(
     }
 }
 
+/// Reads the AI part, falling back to its defaults when it is something else
+/// altogether, rather than losing every other preference. What only one of
+/// its fields gets wrong, `hermit-ai` handles itself.
+fn ai_or_default<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<hermit_ai::Settings, D::Error> {
+    // Any JSON value first, so the rest is still read when it does not fit.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    // Without the error, which would quote the value: the user's words.
+    Ok(serde_json::from_value(value).unwrap_or_else(|_| {
+        tracing::warn!("using the default AI settings: the saved ones cannot be read");
+        hermit_ai::Settings::default()
+    }))
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 /// The preferences as a GPUI global, with the file they are saved to.
 struct Store {
     preferences: Preferences,
@@ -111,6 +148,17 @@ struct Store {
     /// Whether there was no settings file when Hermit started: it had not
     /// run before, or not since the file was deleted.
     first_run: bool,
+    /// Saves what the user is typing once they pause; `None` when everything
+    /// is saved.
+    typing: Option<Task<()>>,
+    _quit: Subscription,
+}
+
+impl Store {
+    fn save(&mut self, cx: &App) {
+        self.typing = None;
+        self.saver.save(contents(&self.preferences), cx);
+    }
 }
 
 impl Global for Store {}
@@ -130,10 +178,21 @@ pub fn load(file: &Path) -> anyhow::Result<Preferences> {
 /// `None` keeps them in memory only, as in tests.
 pub fn init(preferences: Preferences, file: Option<PathBuf>, cx: &mut App) {
     let first_run = file.as_deref().is_none_or(|file| !file.exists());
+    // Before the saver's own, which waits for the last save: this may add one.
+    let quit = cx.on_app_quit(|cx| {
+        cx.update_global::<Store, _>(|store, cx| {
+            if store.typing.is_some() {
+                store.save(cx);
+            }
+        });
+        async {}
+    });
     cx.set_global(Store {
         preferences,
         saver: Saver::new(file, "settings", cx),
         first_run,
+        typing: None,
+        _quit: quit,
     });
 }
 
@@ -165,8 +224,33 @@ pub fn observe(cx: &mut App, on_change: impl FnMut(&mut App) + 'static) -> Subsc
 pub fn update(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
     cx.update_global::<Store, _>(|store, cx| {
         change(&mut store.preferences);
-        store.saver.save(contents(&store.preferences), cx);
+        store.save(cx);
     });
+}
+
+/// Like [`update`], for a change with each key the user types: it counts at
+/// once, but is saved only when they pause, or when Hermit quits.
+pub fn update_while_typing(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
+    cx.update_global::<Store, _>(|store, cx| {
+        change(&mut store.preferences);
+        store.typing = Some(cx.spawn(async move |cx| {
+            cx.background_executor().timer(TYPING_PAUSE).await;
+            cx.update(|cx| cx.update_global::<Store, _>(|store, cx| store.save(cx)));
+        }));
+    });
+}
+
+/// Has the AI asked the way the user chose, now and after each change, for as
+/// long as Hermit runs.
+pub fn apply_ai_settings(cx: &mut App) {
+    hermit_ai::set_settings(get(cx).ai().clone(), cx);
+    observe(cx, |cx| {
+        let ai = get(cx).ai();
+        if *ai != hermit_ai::settings(cx) {
+            hermit_ai::set_settings(ai.clone(), cx);
+        }
+    })
+    .detach();
 }
 
 /// Saves the shortcut the user records as the hotkey, for as long as Hermit
@@ -192,7 +276,10 @@ fn contents(preferences: &Preferences) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Preferences, contents, load};
+    use gpui_kit::TestAppContext;
+
+    use super::{Preferences, TYPING_PAUSE, contents, load};
+    use hermit_ai::Provider;
     use hermit_base::storage::{TestDir, write_atomically};
     use hermit_hotkey::Shortcut;
 
@@ -292,5 +379,115 @@ mod tests {
         preferences.set_hotkey("ctrl-k".parse().unwrap());
         preferences.set_hotkey(Shortcut::default_hotkey());
         assert_eq!(preferences, Preferences::default());
+    }
+
+    #[test]
+    fn the_ai_settings_load_back() {
+        let dir = TestDir::new("settings-ai");
+        let file = dir.file("settings.json");
+        let mut preferences = Preferences::default();
+        preferences.ai_mut().set_provider(Provider::OpenAi);
+        preferences.ai_mut().set_model(Provider::Claude, "claude-x");
+        preferences
+            .ai_mut()
+            .set_instructions("Use British spelling.");
+        write_atomically(&file, &contents(&preferences)).unwrap();
+        assert_eq!(load(&file).unwrap(), preferences);
+    }
+
+    #[test]
+    fn the_default_ai_settings_are_not_written_down() {
+        let written = |preferences: &Preferences| String::from_utf8(contents(preferences)).unwrap();
+        let mut preferences = Preferences::default();
+        assert!(!written(&preferences).contains("ai"));
+        preferences.ai_mut().set_provider(Provider::OpenAi);
+        assert!(written(&preferences).contains("\"ai\""));
+    }
+
+    #[test]
+    fn ai_settings_hermit_cannot_use_keep_the_other_preferences() {
+        let dir = TestDir::new("settings-bad-ai");
+        let file = dir.file("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for ai in ["5", r#""own words""#, "null", r#"["own words"]"#] {
+            std::fs::write(&file, format!(r#"{{"telemetry": false, "ai": {ai}}}"#)).unwrap();
+            let preferences = load(&file).unwrap();
+            assert!(!preferences.telemetry(), "{ai}");
+            assert_eq!(*preferences.ai(), hermit_ai::Settings::default());
+        }
+        // One field of it that is wrong keeps the others.
+        std::fs::write(
+            &file,
+            r#"{"telemetry": false, "ai": {"provider": 5, "instructions": "own words"}}"#,
+        )
+        .unwrap();
+        let preferences = load(&file).unwrap();
+        assert!(!preferences.telemetry());
+        assert_eq!(preferences.ai().instructions(), "own words");
+        assert!(!format!("{preferences:?}").contains("own words"));
+    }
+
+    #[gpui_kit::test]
+    fn the_ai_is_asked_as_the_preferences_say(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut preferences = Preferences::default();
+            preferences.ai_mut().set_provider(Provider::OpenAi);
+            super::init(preferences, None, cx);
+            super::apply_ai_settings(cx);
+            assert_eq!(hermit_ai::settings(cx).provider(), Provider::OpenAi);
+            super::update(cx, |preferences| {
+                preferences.ai_mut().set_provider(Provider::Claude);
+            });
+        });
+        cx.update(|cx| assert_eq!(hermit_ai::settings(cx).provider(), Provider::Claude));
+    }
+
+    /// Types `text` as the instructions, a key at a time.
+    fn type_instructions(text: &str, cx: &mut TestAppContext) {
+        for (end, letter) in text.char_indices() {
+            let typed = text[..end + letter.len_utf8()].to_owned();
+            cx.update(|cx| {
+                super::update_while_typing(cx, |p| p.ai_mut().set_instructions(typed));
+            });
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn typing_is_saved_when_it_pauses(cx: &mut TestAppContext) {
+        let dir = TestDir::new("settings-typing");
+        let file = dir.file("settings.json");
+        cx.update(|cx| super::init(Preferences::default(), Some(file.clone()), cx));
+        type_instructions("Be brief", cx);
+        assert!(!file.exists());
+        cx.update(|cx| assert_eq!(super::get(cx).ai().instructions(), "Be brief"));
+
+        cx.executor().advance_clock(TYPING_PAUSE);
+        cx.run_until_parked();
+        assert_eq!(load(&file).unwrap().ai().instructions(), "Be brief");
+    }
+
+    #[gpui_kit::test]
+    fn quitting_saves_what_was_just_typed(cx: &mut TestAppContext) {
+        let dir = TestDir::new("settings-typing-quit");
+        let file = dir.file("settings.json");
+        cx.update(|cx| super::init(Preferences::default(), Some(file.clone()), cx));
+        type_instructions("Be brief", cx);
+        assert!(!file.exists());
+        cx.quit();
+        assert_eq!(load(&file).unwrap().ai().instructions(), "Be brief");
+    }
+
+    #[gpui_kit::test]
+    fn another_change_saves_what_is_being_typed_too(cx: &mut TestAppContext) {
+        let dir = TestDir::new("settings-typing-change");
+        let file = dir.file("settings.json");
+        cx.update(|cx| super::init(Preferences::default(), Some(file.clone()), cx));
+        type_instructions("Be brief", cx);
+        cx.update(|cx| super::update(cx, |preferences| preferences.set_telemetry(false)));
+        cx.run_until_parked();
+        let saved = load(&file).unwrap();
+        assert!(!saved.telemetry());
+        assert_eq!(saved.ai().instructions(), "Be brief");
     }
 }

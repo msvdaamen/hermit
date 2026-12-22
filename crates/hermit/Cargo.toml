@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+hermit-ai.workspace = true
 hermit-apps.workspace = true
 hermit-base.workspace = true
 hermit-calculator.workspace = true
@@ -30,6 +31,7 @@ async-signal.workspace = true
 futures.workspace = true
 
 [dev-dependencies]
+hermit-ai = { workspace = true, features = ["test-support"] }
 hermit-apps = { workspace = true, features = ["test-support"] }
 hermit-base = { workspace = true, features = ["test-support"] }
 hermit-calculator = { workspace = true, features = ["test-support"] }
