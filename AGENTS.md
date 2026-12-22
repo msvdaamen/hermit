@@ -67,6 +67,10 @@ What a feature needs of the launcher, it gets without the launcher naming it:
   the outcome says whether it is on the clipboard, so tell the user no more than that. A page
   that does this on Enter waits until the key is let go: held on, it would go on in the user's
   app, over the selected text.
+- To have an AI work on a text, a feature depends on `hermit-ai`, a service, and calls
+  `hermit_ai::ask` from a `Page`. Show its errors in the page, with their `detail`, which must not
+  be logged. The system may prompt for the API key, which closes the launcher; the key is
+  remembered, so the user can just run the command again.
 - A feature whose items changed calls `hermit_search::rescan` with their kind, which does
   nothing when the app left its source out. A source listed
   with `Source::scanned` is also read each time the launcher opens; one too slow for that, or
