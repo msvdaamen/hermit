@@ -1,7 +1,8 @@
 //! The text selected in other apps, for features to work with: [`read`] gives
-//! it. This crate shows nothing itself.
+//! it, and [`replace()`] puts other text in its place. This crate shows nothing
+//! itself.
 //!
-//! Each platform offers it its own way:
+//! Each platform offers the text its own way:
 //!
 //! - **Linux:** Wayland's primary selection, which is whatever was
 //!   selected last: most apps leave it in place when the user deselects it.
@@ -16,20 +17,47 @@
 //! does not offer its text to assistive technology looks as if nothing were
 //! selected.
 //!
-//! The text is the user's: read it only when they ask for something that needs
-//! it, and keep it out of logs and telemetry.
+//! On all three, text is replaced by pasting: it goes on the clipboard for a
+//! moment, and the app is sent the shortcut that pastes. So what an app does
+//! with a paste holds here too: one whose text cannot be edited does nothing,
+//! and a terminal puts the text at its prompt, if Ctrl+V pastes there at all.
+//!
+//! - **Linux:** through the desktop portal, which asks the user first. KDE and
+//!   GNOME have it; elsewhere the text is only copied. Hermit hands the text
+//!   to the app itself, so it knows whether the app asked for it. But Wayland
+//!   does not say which app has focus, or whether the text is still selected:
+//!   with nothing selected any more, the text goes in at the caret.
+//! - **macOS:** with the permission that reading needs.
+//! - **Windows:** apps running as administrator do not take keys either, so
+//!   there too, the text is only copied.
+//!
+//! What was on the clipboard comes back afterwards: see [`replace()`].
+//!
+//! The text is the user's: read or replace it only when they ask for
+//! something that needs it, and keep it out of logs and telemetry.
+
+#[cfg(any(test, feature = "test-support"))]
+mod fake;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+mod replace;
+#[cfg(target_os = "windows")]
+mod windows;
 
 #[cfg(target_os = "linux")]
-#[path = "linux.rs"]
-mod platform;
+use linux as platform;
 #[cfg(target_os = "macos")]
-#[path = "macos.rs"]
-mod platform;
+use macos as platform;
 #[cfg(target_os = "windows")]
-#[path = "windows.rs"]
-mod platform;
+use windows as platform;
 
 use gpui_kit::{App, Global, Task};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::fake::{init_for_test, replaced_for_test, set_replacement_for_test};
+pub use crate::replace::{Reason, Replacement, replace};
 
 /// What came of reading the selected text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,19 +86,6 @@ struct Source(Option<platform::Source>);
 
 impl Global for Source {}
 
-/// Stands in for the platform in tests.
-#[cfg(any(test, feature = "test-support"))]
-struct FakeReading(Reading);
-
-#[cfg(any(test, feature = "test-support"))]
-impl Global for FakeReading {}
-
-/// Makes every read give `reading`, without asking the platform.
-#[cfg(any(test, feature = "test-support"))]
-pub fn init_for_test(reading: Reading, cx: &mut App) {
-    cx.set_global(FakeReading(reading));
-}
-
 /// Notes which app the user is in. Reads nothing from it yet.
 ///
 /// It has to run right before the launcher opens and takes focus from that
@@ -89,8 +104,7 @@ pub fn note_source(cx: &mut App) {
 /// Dropping the task gives up on the text.
 pub fn read(cx: &App) -> Task<Reading> {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(fake) = cx.try_global::<FakeReading>() {
-        let reading = fake.0.clone();
+    if let Some(reading) = fake::reading(cx) {
         return cx.background_executor().spawn(async move { reading });
     }
     match cx.try_global::<Source>() {

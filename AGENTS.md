@@ -61,6 +61,12 @@ What a feature needs of the launcher, it gets without the launcher naming it:
 - To work with the text selected in that app, a feature depends on `hermit-selection`, a service,
   and calls `hermit_selection::read` from a `Page`, so the launcher keeps focus until the text is
   there. The app already notes which app to read from.
+- To put text in place of what is selected there, the page calls `hermit_selection::replace` once
+  the user confirms, then emits `PageEvent::Close`: the text is pasted only after the launcher
+  has closed, and the clipboard then gets back what it held. When the text could not be replaced,
+  the outcome says whether it is on the clipboard, so tell the user no more than that. A page
+  that does this on Enter waits until the key is let go: held on, it would go on in the user's
+  app, over the selected text.
 - A feature whose items changed calls `hermit_search::rescan` with their kind, which does
   nothing when the app left its source out. A source listed
   with `Source::scanned` is also read each time the launcher opens; one too slow for that, or

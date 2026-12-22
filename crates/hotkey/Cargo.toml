@@ -18,8 +18,7 @@ serde.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The portal names Hermit by its app id and its desktop entry.
-hermit-base.workspace = true
+# Reaches the portal as Hermit.
 hermit-desktop.workspace = true
 ashpd.workspace = true
 futures.workspace = true

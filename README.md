@@ -184,12 +184,12 @@ crates/
     tests/
       layering.rs    # Fails when a crate depends on one it may not use
   search/          # What the launcher searches: the catalog of what each source lists, fuzzy ranking, usage history, and the row that shows an item
-  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows). Read by features that work with it
+  selection/       # The text selected in other apps: the primary selection (Wayland), accessibility API (macOS), UI Automation (Windows). Read, and replaced by pasting, for features that work with it
   calculator/      # Answers as you type: arithmetic, units, currencies, time zones and dates, and the row that shows one
   formatter/       # Formats the text selected in another app, or on the clipboard, and the page that shows the result. JSON so far
   apps/            # Installed apps, found, opened and listed in the launcher: .desktop (Linux), .app (macOS), Start menu (Windows)
   hotkey/          # Global hotkey: XDG portal (Wayland), global-hotkey crate (macOS, Windows), and the control that changes it
-  desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry (Linux)
+  desktop/         # Hermit's place on the desktop: start at login, tray icon, single-instance lock, .desktop entry and connection to the portal (Linux)
   icons/           # Icons drawn sharp at the size they are shown at: image files per size, and the app icons only macOS and Windows can draw
   ui/              # Hermit's look: theme, shared controls (search field, section header, buttons, switch, keycaps, scrollbar, title bar) and embedded icons
   telemetry/       # tracing subscriber and Sentry
@@ -210,7 +210,7 @@ Crates depend downwards only, which `crates/hermit/tests/layering.rs` checks: a 
 
 - **The app** (`hermit`) uses the features, and is where they are put together: it gives `search` its sources (the one `apps` offers, and Hermit's commands, its own and the one `formatter` offers), gives `hotkey` the saved shortcut and saves the one the user records, tells the launcher what to call right before it opens (`selection` notes which app the user is in), and puts the rows of `search` and `calculator` in the launcher's list.
 - **Features** (`search`, `apps`, `calculator`, `formatter`, `hotkey`) do not use the app, nor one another, with one exception: a feature with items for the launcher uses `search` to say what they are and what opening one does, as `apps` does. Opening one may fail with a reason the launcher shows, or show a page that tells the launcher when to go back or close; a feature that knows its items changed asks `search` to rescan them. `search` uses no feature, and knows no source by name.
-- **Services** (`desktop`, `selection`) are used by the features: on Linux `hotkey` names Hermit to the portal by the entry `desktop` installs, and a feature that works with the text selected in another app reads it from `selection`.
+- **Services** (`desktop`, `selection`) are used by the features: on Linux `hotkey` and `selection` reach the portal through `desktop`, which names Hermit to it by the entry it installs, and a feature that works with the text selected in another app reads and replaces it through `selection`.
 - **Foundations** (`ui`, `icons`, `telemetry`, `base`) are used by anything, and use nothing above them.
 
 ## Contributing

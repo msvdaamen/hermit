@@ -1,20 +1,33 @@
-//! macOS backend: the accessibility API, which asks the app itself.
+//! macOS backend: the accessibility API, which asks the app itself, and Cmd+V
+//! to paste into it.
 //!
 //! The user has to allow Hermit under System Settings → Privacy & Security →
-//! Accessibility; the first read makes macOS ask.
+//! Accessibility; the first read makes macOS ask. Pressing keys in other apps
+//! needs the same permission.
+//!
+//! The accessibility API can also set the selected text, but Chrome, Electron
+//! apps and others say they did without doing so, and one that is only slow
+//! would get the text twice if Hermit then pasted it. Every app that takes text
+//! takes a paste, and can undo it.
+
+mod clipboard;
+mod keyboard;
 
 use std::ptr::{self, NonNull};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, Task};
-use objc2_app_kit::NSWorkspace;
+use anyhow::Context as _;
+use gpui_kit::{App, AsyncApp, Task};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_application_services::{
     AXError, AXIsProcessTrustedWithOptions, AXUIElement, kAXTrustedCheckOptionPrompt,
 };
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 
-use crate::Reading;
+use self::clipboard::Lent;
+use crate::replace::{Obstacle, within};
+use crate::{Reading, replace};
 
 /// How long an app may take to answer one question, in seconds. The default
 /// is six, which is long to wait for an app that hangs.
@@ -25,6 +38,14 @@ const ANSWER_TIMEOUT: f32 = 1.;
 /// request is taken back, and then has to describe the page.
 const TURN_ON_TIMEOUT: Duration = Duration::from_secs(4);
 const TURN_ON_INTERVAL: Duration = Duration::from_millis(250);
+
+/// How long the app must have been in front before it is pasted into. macOS
+/// gives its window the keyboard a moment after it closes Hermit's.
+const SETTLE_TIME: Duration = Duration::from_millis(50);
+
+/// How long it may take to get at the clipboard, which may wait for the app
+/// that copied something last.
+const CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What the bundle ids of browsers made from Chromium start with: Chrome and
 /// Chromium, Edge, Brave, Vivaldi, Opera and Arc, in every release channel.
@@ -67,6 +88,116 @@ impl Source {
         cx.background_executor()
             .spawn(async move { read(pid, is_chromium_browser) })
     }
+
+    pub(crate) fn target(&self, _: &App) -> Target {
+        Target {
+            pid: self.pid,
+            was_activated: false,
+            lent: None,
+        }
+    }
+}
+
+/// The app that was in front, to paste into.
+pub(crate) struct Target {
+    pid: i32,
+    /// Whether Hermit has brought it back to the front.
+    was_activated: bool,
+    lent: Option<Lent>,
+}
+
+impl replace::Target for Target {
+    async fn prepare(&mut self, _: &mut AsyncApp) -> Result<(), Obstacle> {
+        if is_allowed() {
+            Ok(())
+        } else {
+            Err(Obstacle::NotAllowed)
+        }
+    }
+
+    /// The launcher leaves the app in front, but another window of Hermit's
+    /// does not, and Hermit stays in front once that has closed.
+    fn is_ready(&mut self) -> bool {
+        let front = NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier());
+        if front == Some(self.pid) {
+            return true;
+        }
+        // Any other app is where the user went themselves, so it stays.
+        let is_own = front.is_some_and(|pid| u32::try_from(pid) == Ok(std::process::id()));
+        if is_own
+            && !self.was_activated
+            && let Some(app) =
+                NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid)
+        {
+            self.was_activated = true;
+            app.activateWithOptions(NSApplicationActivationOptions::empty());
+        }
+        false
+    }
+
+    fn settle_time(&self) -> Duration {
+        SETTLE_TIME
+    }
+
+    /// Does not turn on the accessibility of an app that has it off: the text
+    /// is not worth the seconds that takes.
+    async fn selected_text(&mut self, cx: &mut AsyncApp) -> Option<String> {
+        let pid = self.pid;
+        cx.background_executor()
+            .spawn(async move { selected_text(&application(pid)) })
+            .await
+    }
+
+    async fn lend_clipboard(&mut self, text: &str, cx: &mut AsyncApp) -> anyhow::Result<()> {
+        let text = text.to_owned();
+        let lent = cx
+            .background_executor()
+            .spawn(async move { clipboard::lend(&text) });
+        let lent = within(CLIPBOARD_TIMEOUT, lent, cx)
+            .await
+            .context("the app that copied something last did not answer")??;
+        self.lent = Some(lent);
+        Ok(())
+    }
+
+    async fn paste(&mut self, _: &mut AsyncApp) -> anyhow::Result<()> {
+        // The user may have copied something else in this very moment.
+        anyhow::ensure!(
+            self.lent.as_ref().is_some_and(Lent::is_there),
+            "the clipboard no longer holds the text"
+        );
+        keyboard::paste()
+    }
+
+    async fn was_read(&mut self, _: &mut AsyncApp) -> Option<bool> {
+        None
+    }
+
+    async fn give_clipboard_back(&mut self, _: &mut AsyncApp) {
+        if let Some(Err(error)) = self.lent.take().map(Lent::give_back) {
+            tracing::warn!("could not give the clipboard back: {error:#}");
+        }
+    }
+
+    async fn leave_on_clipboard(&mut self, text: &str, cx: &mut AsyncApp) -> bool {
+        // What the user copied meanwhile matters more to them.
+        let is_changed = self.lent.take().is_some_and(|lent| !lent.is_there());
+        !is_changed && replace::copy(text, cx)
+    }
+
+    async fn finish(self, _: &mut AsyncApp) {}
+}
+
+/// The app with the process id `pid`, given only so long to answer.
+fn application(pid: i32) -> CFRetained<AXUIElement> {
+    // SAFETY: both take no pointers; the timeout set on the system-wide
+    // element applies to every element this process uses.
+    unsafe {
+        AXUIElement::new_system_wide().set_messaging_timeout(ANSWER_TIMEOUT);
+        AXUIElement::new_application(pid)
+    }
 }
 
 fn is_chromium_browser(bundle_id: &str) -> bool {
@@ -79,12 +210,7 @@ fn read(pid: i32, is_chromium_browser: bool) -> Reading {
     if !is_allowed() {
         return Reading::NotAllowed;
     }
-    // SAFETY: both take no pointers; the timeout set on the system-wide
-    // element applies to every element this process uses.
-    let app = unsafe {
-        AXUIElement::new_system_wide().set_messaging_timeout(ANSWER_TIMEOUT);
-        AXUIElement::new_application(pid)
-    };
+    let app = application(pid);
     let text = selected_text(&app).or_else(|| {
         // Kept until the text is read, then turned back off.
         let _accessibility = TurnedOn::new(&app, is_chromium_browser)?;

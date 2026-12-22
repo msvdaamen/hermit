@@ -1,9 +1,13 @@
-//! Windows backend: UI Automation, which asks the app itself.
+//! Windows backend: UI Automation, which asks the app itself, and Ctrl+V to
+//! paste into it.
 //!
 //! Windows forgets which element an app had focused once another window takes
 //! focus, so a thread of its own finds that element as the launcher opens and
 //! keeps it until the next time. Microsoft asks for such a thread: UI
 //! Automation should not run on one that has windows.
+
+mod clipboard;
+mod keyboard;
 
 use std::sync::mpsc;
 use std::thread;
@@ -11,11 +15,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use futures::channel::oneshot;
-use gpui_kit::{App, Task};
-use windows::Win32::Foundation::HWND;
+use gpui_kit::{App, AsyncApp, Task};
+use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE, HWND};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Security::{
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
+    TOKEN_QUERY, TokenIntegrityLevel,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -24,12 +35,14 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetTopWindow, GetWindow,
-    GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
-use windows::core::Result;
+use windows::core::{Owned, Result};
 
-use crate::Reading;
+use self::clipboard::Lent;
+use crate::replace::{Obstacle, within};
+use crate::{Reading, replace};
 
 /// How long the launcher may wait to open while the focused element is being
 /// found. That takes a few milliseconds, unless the app is busy; a read then
@@ -44,6 +57,14 @@ const ANSWER_TIMEOUT: u32 = 1_000;
 /// before looking again.
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_INTERVAL: Duration = Duration::from_millis(100);
+
+/// How long the app must have been in front before it is pasted into: it gives
+/// focus back to its text field once Windows tells it that it is.
+const SETTLE_TIME: Duration = Duration::from_millis(50);
+
+/// How long it may take to get at the clipboard, which may wait for the app
+/// that copied something last.
+const CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How often to look before settling on there being none. Apps made from
 /// Chromium describe what is on a page only after they were first asked, and
@@ -68,34 +89,191 @@ const SHELL_CLASSES: &[&str] = &[
 ];
 
 /// Asks the thread that holds on to where the user was for the text selected
-/// there. That thread ends when this is dropped.
+/// there. That thread ends when this and the [`Target`]s made from it are
+/// dropped.
 pub(crate) struct Source {
-    reads: mpsc::Sender<oneshot::Sender<Reading>>,
+    window: HWND,
+    requests: mpsc::Sender<Request>,
+}
+
+/// What that thread is asked for.
+enum Request {
+    /// The selected text, giving the app time to come up with it.
+    Read(oneshot::Sender<Reading>),
+    /// The text that is selected right now where the user was.
+    Look(oneshot::Sender<Option<String>>),
 }
 
 impl Source {
     /// `None` when no other app has a window open.
     pub(crate) fn current() -> Option<Self> {
         let place = Place::current()?;
-        let (reads, requests) = mpsc::channel::<oneshot::Sender<Reading>>();
+        let (requests, received) = mpsc::channel();
         let (found, is_found) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("hermit-selection".to_owned())
-            .spawn(move || serve(place, &found, &requests));
+            .spawn(move || serve(place, &found, &received));
         if let Err(error) = spawned {
             tracing::warn!("could not start the thread that reads the selected text: {error}");
             return None;
         }
         is_found.recv_timeout(FOCUS_TIMEOUT).ok();
-        Some(Self { reads })
+        Some(Self {
+            window: place.window,
+            requests,
+        })
     }
 
     pub(crate) fn read(&self, cx: &App) -> Task<Reading> {
         let (reply, reading) = oneshot::channel();
         // Fails only once the thread has ended, which drops `reply` too.
-        self.reads.send(reply).ok();
+        self.requests.send(Request::Read(reply)).ok();
         cx.background_executor()
             .spawn(async move { reading.await.unwrap_or(Reading::Nothing) })
+    }
+
+    pub(crate) fn target(&self, _: &App) -> Target {
+        Target {
+            window: self.window,
+            requests: self.requests.clone(),
+            was_activated: false,
+            lent: None,
+        }
+    }
+}
+
+/// The window the user was in, to paste into.
+pub(crate) struct Target {
+    window: HWND,
+    requests: mpsc::Sender<Request>,
+    /// Whether Hermit has brought it back to the front.
+    was_activated: bool,
+    lent: Option<Lent>,
+}
+
+impl replace::Target for Target {
+    async fn prepare(&mut self, _: &mut AsyncApp) -> std::result::Result<(), Obstacle> {
+        if refuses_keys(self.window).context("asking whether the app runs as administrator")? {
+            return Err(anyhow::anyhow!("the app runs as administrator").into());
+        }
+        Ok(())
+    }
+
+    /// Windows brings the window back by itself in most cases, but not when
+    /// it was not in front before the launcher, as after a click on the tray
+    /// icon.
+    fn is_ready(&mut self) -> bool {
+        // SAFETY: passes no pointers.
+        let front = unsafe { GetForegroundWindow() };
+        if front == self.window {
+            return !keyboard::is_shortcut_changed();
+        }
+        // Any other app is where the user went themselves, so it stays.
+        let is_free = front.is_invalid() || is_own(front) || is_shell(front);
+        if is_free && !self.was_activated {
+            self.was_activated = true;
+            // SAFETY: as above. What it says is not to be relied on, so the
+            // next call looks which window is in front.
+            let _ = unsafe { SetForegroundWindow(self.window) };
+        }
+        false
+    }
+
+    fn settle_time(&self) -> Duration {
+        SETTLE_TIME
+    }
+
+    async fn selected_text(&mut self, _: &mut AsyncApp) -> Option<String> {
+        let (reply, text) = oneshot::channel();
+        // Fails only once the thread has ended, which drops `reply` too.
+        self.requests.send(Request::Look(reply)).ok();
+        text.await.ok().flatten()
+    }
+
+    async fn lend_clipboard(&mut self, text: &str, cx: &mut AsyncApp) -> anyhow::Result<()> {
+        let text = text.to_owned();
+        let lent = cx
+            .background_executor()
+            .spawn(async move { clipboard::lend(&text) });
+        let lent = within(CLIPBOARD_TIMEOUT, lent, cx)
+            .await
+            .context("the app that copied something last did not answer")??;
+        self.lent = Some(lent);
+        Ok(())
+    }
+
+    async fn paste(&mut self, _: &mut AsyncApp) -> anyhow::Result<()> {
+        // The user may have copied something else in this very moment.
+        anyhow::ensure!(
+            self.lent.as_ref().is_some_and(Lent::is_there),
+            "the clipboard no longer holds the text"
+        );
+        keyboard::paste()
+    }
+
+    async fn was_read(&mut self, _: &mut AsyncApp) -> Option<bool> {
+        None
+    }
+
+    async fn give_clipboard_back(&mut self, _: &mut AsyncApp) {
+        if let Some(Err(error)) = self.lent.take().map(Lent::give_back) {
+            tracing::warn!("could not give the clipboard back: {error:#}");
+        }
+    }
+
+    async fn leave_on_clipboard(&mut self, text: &str, cx: &mut AsyncApp) -> bool {
+        // What the user copied meanwhile matters more to them.
+        let is_changed = self.lent.take().is_some_and(|lent| !lent.is_there());
+        !is_changed && replace::copy(text, cx)
+    }
+
+    async fn finish(self, _: &mut AsyncApp) {}
+}
+
+/// Whether Windows keeps Hermit's key presses from `window`, as it does from
+/// an app with more rights than Hermit has. It would not say so when they are
+/// sent.
+fn refuses_keys(window: HWND) -> Result<bool> {
+    // SAFETY: the handle this returns needs no closing.
+    let own = integrity_level(unsafe { GetCurrentProcess() })?;
+    // SAFETY: `process` is a handle that is ours to close, once.
+    let level = unsafe {
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id(window))
+            .map(|process| Owned::new(process))
+    }
+    .and_then(|process| integrity_level(*process));
+    match level {
+        Ok(level) => Ok(level > own),
+        // It has more rights than to let Hermit look.
+        Err(error) if error.code() == E_ACCESSDENIED => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// How much Windows trusts `process`: more when it runs as administrator.
+fn integrity_level(process: HANDLE) -> Result<u32> {
+    // Room for the label and the longest id there is, which follows it.
+    // Aligned as the label must be.
+    let mut buffer = [0u64; 16];
+    let mut length = 0;
+    // SAFETY: `token` is a handle that is ours to close, once. `buffer` is as
+    // long as is said, and holds a `TOKEN_MANDATORY_LABEL` once the call
+    // succeeds, whose id is valid for as long as the buffer is. The level is
+    // the last part of that id.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(process, TOKEN_QUERY, &mut token)?;
+        let token = Owned::new(token);
+        GetTokenInformation(
+            *token,
+            TokenIntegrityLevel,
+            Some(buffer.as_mut_ptr().cast()),
+            size_of_val(&buffer) as u32,
+            &mut length,
+        )?;
+        let id = (*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+        let last = u32::from(*GetSidSubAuthorityCount(id)).saturating_sub(1);
+        Ok(*GetSidSubAuthority(id, last))
     }
 }
 
@@ -144,10 +322,15 @@ impl Place {
 }
 
 fn is_own(window: HWND) -> bool {
+    process_id(window) == std::process::id()
+}
+
+/// The process `window` belongs to; 0 when it has closed.
+fn process_id(window: HWND) -> u32 {
     let mut process_id = 0;
     // SAFETY: `process_id` is valid to write to for the call.
     unsafe { GetWindowThreadProcessId(window, Some(&mut process_id)) };
-    process_id == std::process::id()
+    process_id
 }
 
 fn is_shell(window: HWND) -> bool {
@@ -185,11 +368,7 @@ fn is_ordinary(window: HWND) -> bool {
 
 /// Finds the focused element, reports that on `found`, and reads the text
 /// selected in `place` for each of the `requests`.
-fn serve(
-    place: Place,
-    found: &mpsc::Sender<()>,
-    requests: &mpsc::Receiver<oneshot::Sender<Reading>>,
-) {
+fn serve(place: Place, found: &mpsc::Sender<()>, requests: &mpsc::Receiver<Request>) {
     let reader = match Reader::new(place) {
         Ok(reader) => reader,
         Err(error) => {
@@ -198,9 +377,20 @@ fn serve(
         }
     };
     found.send(()).ok();
-    while let Ok(reply) = requests.recv() {
-        // Fails when whoever asked gave up before the text arrived.
-        reply.send(Reading::from_text(reader.selected_text())).ok();
+    while let Ok(request) = requests.recv() {
+        // Replying fails when whoever asked gave up before the text arrived.
+        match request {
+            Request::Read(reply) => {
+                reply.send(Reading::from_text(reader.selected_text())).ok();
+            }
+            Request::Look(reply) => {
+                // Not from elsewhere in the window: that stays selected
+                // whatever is pasted, as if the app did not take it.
+                reply
+                    .send(reader.look_around_focus(Instant::now() + READ_TIMEOUT))
+                    .ok();
+            }
+        }
     }
 }
 
@@ -233,25 +423,32 @@ impl Reader {
             if attempt > 0 {
                 thread::sleep(READ_INTERVAL);
             }
-            // The text next to where the user was comes first: a window may
-            // have some selected in more than one place.
-            let text = self
-                .focused
-                .as_ref()
-                .and_then(|focused| selected_text_around(&self.automation, focused, deadline))
-                .or_else(|| {
-                    selected_text_within(&self.automation, self.window, deadline)
-                        .inspect_err(|error| {
-                            tracing::debug!("could not search the window for text: {error}");
-                        })
-                        .ok()
-                        .flatten()
-                });
+            let text = self.look(deadline);
             if text.is_some() || Instant::now() >= deadline {
                 return text;
             }
         }
         None
+    }
+
+    /// Looks for the selected text once.
+    fn look(&self, deadline: Instant) -> Option<String> {
+        // The text next to where the user was comes first: a window may
+        // have some selected in more than one place.
+        self.look_around_focus(deadline).or_else(|| {
+            selected_text_within(&self.automation, self.window, deadline)
+                .inspect_err(|error| {
+                    tracing::debug!("could not search the window for text: {error}");
+                })
+                .ok()
+                .flatten()
+        })
+    }
+
+    /// Looks for the selected text once, only where the user was.
+    fn look_around_focus(&self, deadline: Instant) -> Option<String> {
+        let focused = self.focused.as_ref()?;
+        selected_text_around(&self.automation, focused, deadline)
     }
 }
 
@@ -390,7 +587,7 @@ mod tests {
     use windows::core::{HSTRING, PCWSTR, w};
 
     use super::{
-        Com, automation, is_own, is_shell, selected_text_around, selected_text_in,
+        Com, automation, is_own, is_shell, refuses_keys, selected_text_around, selected_text_in,
         selected_text_within, with_unix_line_ends,
     };
 
@@ -532,5 +729,11 @@ mod tests {
         let own = FieldWindow::open("", 0);
         assert!(is_own(own.window));
         assert!(!is_shell(own.window));
+    }
+
+    #[test]
+    fn an_app_with_the_rights_hermit_has_takes_its_keys() {
+        let app = FieldWindow::open("", 0);
+        assert!(!refuses_keys(app.window).unwrap());
     }
 }
