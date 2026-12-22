@@ -47,8 +47,10 @@ CloseApplications=no
 Source: "{#Binary}"; DestDir: "{app}"; DestName: "hermit.exe"; Flags: ignoreversion
 Source: "hermit.ico"; DestDir: "{app}"; Flags: ignoreversion
 
+; Hermit gives itself the same id when it starts, so Windows' taskbar and
+; notifications know its windows and this shortcut as one app.
 [Icons]
-Name: "{autoprograms}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app}\hermit.ico"
+Name: "{autoprograms}\Hermit"; Filename: "{app}\hermit.exe"; IconFilename: "{app}\hermit.ico"; AppUserModelID: "dev.hermit.Hermit"
 
 [Run]
 Filename: "{app}\hermit.exe"; Description: "Start Hermit"; Flags: nowait postinstall
@@ -66,13 +68,15 @@ begin
   Result := '';
 end;
 
-// Hermit adds itself to the Run key from its setup or settings, which the
-// installer does not track, so remove it here.
+// Hermit adds itself to the Run key from its setup or settings, and its name
+// to the registry when it first shows a notification. The installer tracks
+// neither, so remove them here.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Hermit');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'Hermit');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AppUserModelId\dev.hermit.Hermit');
   end;
 end;

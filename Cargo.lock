@@ -3827,6 +3827,7 @@ dependencies = [
  "hermit-selection",
  "hermit-telemetry",
  "hermit-ui",
+ "hermit-writing",
  "serde",
  "serde_json",
  "tracing",
@@ -4033,6 +4034,20 @@ name = "hermit-ui"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+]
+
+[[package]]
+name = "hermit-writing"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "hermit-ai",
+ "hermit-search",
+ "hermit-selection",
+ "hermit-ui",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

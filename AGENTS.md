@@ -56,6 +56,9 @@ What a feature needs of the launcher, it gets without the launcher naming it:
   or `PageEvent::Close` to have the launcher return to the search or close; it never closes the
   window itself. The launcher hears the page only once it has it, so when there is no page to
   show, building it returns an error instead.
+- A page shows its text, messages and status line with `ReadOnlyText`, `Message` and `StatusLine`
+  of `hermit-ui`. One that acts on Enter leaves out a held one (`KeyDownEvent::is_held`): the Enter
+  that ran the command may still repeat.
 - To know something of the app the user was in, a feature offers a `fn(&mut App)`, which the app
   hands to `launcher::init` to call right before the launcher opens.
 - To work with the text selected in that app, a feature depends on `hermit-selection`, a service,
@@ -65,8 +68,10 @@ What a feature needs of the launcher, it gets without the launcher naming it:
   the user confirms, then emits `PageEvent::Close`: the text is pasted only after the launcher
   has closed, and the clipboard then gets back what it held. When the text could not be replaced,
   the outcome says whether it is on the clipboard, so tell the user no more than that. A page
-  that does this on Enter waits until the key is let go: held on, it would go on in the user's
-  app, over the selected text.
+  that does this on Enter waits until the key is let go, as `crates/writing` does: held on, it
+  would go on in the user's app, over the selected text.
+- Text from the clipboard may be a password. Show it, and send it anywhere only once the user
+  agrees.
 - To have an AI work on a text, a feature depends on `hermit-ai`, a service, and calls
   `hermit_ai::ask` from a `Page`. Show its errors in the page, with their `detail`, which must not
   be logged. The system may prompt for the API key, which closes the launcher; the key is

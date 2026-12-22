@@ -26,6 +26,7 @@ pub enum ButtonVariant {
 pub struct Button {
     id: ElementId,
     label: SharedString,
+    shortcut: Option<SharedString>,
     variant: ButtonVariant,
     disabled: bool,
     focus_handle: Option<FocusHandle>,
@@ -37,6 +38,7 @@ impl Button {
         Self {
             id: id.into(),
             label: label.into(),
+            shortcut: None,
             variant: ButtonVariant::default(),
             disabled: false,
             focus_handle: None,
@@ -46,6 +48,12 @@ impl Button {
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// Shows the keys that do the same as the button. The owner handles them.
+    pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(shortcut.into());
         self
     }
 
@@ -98,7 +106,16 @@ impl RenderOnce for Button {
             .font_weight(FontWeight::MEDIUM)
             .hover(move |style| style.bg(fill_hover))
             .focus_visible(move |style| style.shadow(focus_ring))
+            .gap_2()
             .child(self.label)
+            .when_some(self.shortcut, |button, shortcut| {
+                button.child(
+                    div()
+                        .font_weight(FontWeight::NORMAL)
+                        .opacity(0.7)
+                        .child(shortcut),
+                )
+            })
             .when_some(self.focus_handle, |button, focus_handle| {
                 button.track_focus(&focus_handle)
             })

@@ -37,6 +37,7 @@ hermit-search = { path = "crates/search" }
 hermit-selection = { path = "crates/selection" }
 hermit-telemetry = { path = "crates/telemetry" }
 hermit-ui = { path = "crates/ui" }
+hermit-writing = { path = "crates/writing" }
 
 anyhow = "1.0.105"
 dirs = "7.0.0"
