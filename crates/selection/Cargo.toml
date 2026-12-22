@@ -1,6 +1,6 @@
 [package]
 name = "hermit-selection"
-description = "Reads the text selected in other apps, for features to work with"
+description = "Reads the text selected in other apps, and replaces it, for features to work with"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,24 +10,39 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+anyhow.workspace = true
+futures.workspace = true
 gpui-kit.workspace = true
+tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-anyhow.workspace = true
-rustix = { workspace = true, features = ["event"] }
-tracing.workspace = true
+# Reaches the portal as Hermit, and keeps the permission it gives.
+hermit-base.workspace = true
+hermit-desktop.workspace = true
+ashpd.workspace = true
+dirs.workspace = true
+rustix = { workspace = true, features = ["event", "pipe"] }
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
 wl-clipboard-rs.workspace = true
+xkbcommon.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-application-services.workspace = true
 objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
-anyhow.workspace = true
-futures.workspace = true
-tracing.workspace = true
 windows.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+# For the example to show what is logged.
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+hermit-base = { workspace = true, features = ["test-support"] }

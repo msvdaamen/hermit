@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -102,14 +102,35 @@ pub fn set_aside(file: &Path) -> anyhow::Result<PathBuf> {
 /// Writes through a temporary file, so a crash mid-write cannot leave a
 /// truncated file behind.
 pub fn write_atomically(file: &Path, contents: &[u8]) -> anyhow::Result<()> {
+    replace_file(file, |temporary| fs::write(temporary, contents))
+}
+
+/// Like [`write_atomically`], for a secret: on Linux and macOS, only the user
+/// may read the file. On Windows, their profile folder sees to that.
+pub fn write_secret_atomically(file: &Path, contents: &[u8]) -> anyhow::Result<()> {
+    replace_file(file, |temporary| {
+        // One left by a crash would keep the permissions it has.
+        match fs::remove_file(temporary) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(temporary)?.write_all(contents)
+    })
+}
+
+/// Has `write` make a temporary file, and puts that in place of `file`.
+fn replace_file(file: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> anyhow::Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", private_path(dir)))?;
     }
     let mut name = file.file_name().unwrap_or_default().to_os_string();
     name.push(".tmp");
     let temporary = file.with_file_name(name);
-    fs::write(&temporary, contents)
-        .with_context(|| format!("writing {}", private_path(&temporary)))?;
+    write(&temporary).with_context(|| format!("writing {}", private_path(&temporary)))?;
     fs::rename(&temporary, file).with_context(|| format!("replacing {}", private_path(file)))
 }
 
@@ -140,6 +161,8 @@ impl Drop for TestDir {
 mod tests {
     use gpui_kit::TestAppContext;
 
+    #[cfg(unix)]
+    use super::write_secret_atomically;
     use super::{Saver, TestDir, set_aside, write_atomically};
 
     #[gpui_kit::test]
@@ -167,5 +190,22 @@ mod tests {
         assert_eq!(aside, dir.file("data.json.invalid"));
         assert!(!file.exists());
         assert_eq!(std::fs::read(aside).unwrap(), b"kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_secret_is_readable_by_the_user_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = TestDir::new("secret");
+        let file = dir.file("secret");
+        // Neither the file nor what a crash left may pass its permissions on.
+        write_atomically(&file, b"readable").unwrap();
+        std::fs::write(dir.file("secret.tmp"), b"readable").unwrap();
+
+        write_secret_atomically(&file, b"secret").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"secret");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

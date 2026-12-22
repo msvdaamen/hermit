@@ -7,7 +7,6 @@ use ashpd::desktop::Session;
 use ashpd::desktop::global_shortcuts::{
     ConfigureShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut,
 };
-use ashpd::{AppID, register_host_app_with_connection, zbus};
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui_kit::{App, AsyncApp, SharedString, Task};
@@ -227,20 +226,7 @@ async fn configure(binding: &Binding) {
 /// Binds the shortcut through the portal, returning the binding and the
 /// keys the desktop gave it.
 async fn bind() -> anyhow::Result<(Binding, Status)> {
-    // A dedicated connection: the host app registration must be the first portal
-    // call on a connection, and GPUI already uses the shared one for settings.
-    let connection = zbus::Connection::session().await?;
-    // Registration resolves the app id to its desktop entry, so install that first.
-    if let Err(error) = hermit_desktop::desktop_entry::ensure_installed() {
-        tracing::warn!("could not install the desktop entry: {error:#}");
-    }
-    let app_id: AppID = hermit_base::APP_ID.parse()?;
-    if let Err(error) = register_host_app_with_connection(connection.clone(), app_id).await {
-        // Older portals lack the registry; some desktops then still bind the shortcut
-        // under an empty app id, while KDE refuses it with "An app id is required".
-        tracing::warn!("could not register with the desktop portal: {error}");
-    }
-
+    let connection = hermit_desktop::portal::connect().await?;
     let portal = GlobalShortcuts::with_connection(connection).await?;
     let session = portal.create_session(Default::default()).await?;
     let shortcut =

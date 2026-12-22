@@ -1,6 +1,6 @@
 [package]
 name = "hermit-desktop"
-description = "Hermit's place on the desktop: start at login, the tray icon, one instance, its desktop entry"
+description = "Hermit's place on the desktop: start at login, the tray icon, one instance, its desktop entry and portal"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -19,6 +19,7 @@ png.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
 ksni.workspace = true
 rustix.workspace = true
 

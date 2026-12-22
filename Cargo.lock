@@ -3889,6 +3889,7 @@ name = "hermit-desktop"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "ashpd",
  "dirs 7.0.0",
  "futures",
  "gpui-kit",
@@ -3928,7 +3929,6 @@ dependencies = [
  "futures",
  "global-hotkey",
  "gpui-kit",
- "hermit-base",
  "hermit-desktop",
  "hermit-ui",
  "serde",
@@ -3979,15 +3979,27 @@ name = "hermit-selection"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "ashpd",
+ "dirs 7.0.0",
  "futures",
  "gpui-kit",
+ "hermit-base",
+ "hermit-desktop",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-application-services",
  "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
  "rustix",
  "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows 0.62.2",
  "wl-clipboard-rs",
+ "xkbcommon",
 ]
 
 [[package]]
